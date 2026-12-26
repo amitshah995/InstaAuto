@@ -54,3 +54,27 @@ test("retrieval mode keeps the Settings business context (never indexed, so retr
   const link = await runTurn(turn({ ctx: ctx(BIG, BC), retrieve: async () => retr([chunk({ id: "a", content: "Consultation Rs 500." })]) }), llm(["Book at https://glow.example/book"]).deps)
   assert.ok(link.reply!.includes("https://glow.example/book"), link.reply!)
 })
+
+test("reply links: invisible characters, look-alike dots, full-width letters and uncommon TLDs cannot smuggle an imported page's link to the follower", async () => {
+  const allowed = ["https://glow.example/book"]
+  const S = (t: string) => sanitizeReply(`Pay here ${t} today`, { allowedUrls: allowed, maxChars: 900 }) ?? ""
+  const smuggled = [
+    "scam\u200B.com/pay", "scam.c\u200Bom/pay", "scam\u00AD.com", "scam\u2060.com", "scam\uFEFF.com/x", "http\u200B://scam.example/x", "https\u200C://scam.example/x", "scam.example\u2060/pay",
+    "scam\u3002com/pay", "scam\uFF0Ecom/pay", "scam\uFF61com", "scam\u2024com", "scam\uFE52com", "\uFF53\uFF43\uFF41\uFF4D\uFF0E\uFF43\uFF4F\uFF4D/pay", "ｈｔｔｐｓ：／／scam.example/x",
+    "scam.tk", "scam.gg", "scam.club", "scam.ru", "scam.live", "scam.icu", "scam.buzz", "scam.co.uk", "SCAM.TK", "scam.vip/x",
+    `scam${String.fromCodePoint(0xe0020)}.com`,
+  ]
+  for (const s of smuggled) assert.ok(!/scam|ｓｃａｍ/i.test(S(s)), `${JSON.stringify(s)} -> ${JSON.stringify(S(s))}`)
+  // the same tricks around the ALLOWED link do not break it, and normal text, emoji and Hindi are unchanged
+  assert.ok(sanitizeReply("Book: https://glow.example/book.", { allowedUrls: allowed, maxChars: 900 })!.includes("https://glow.example/book"))
+  for (const keep of ["👨\u200D👩\u200D👧 family pack ❤️", "क्\u200Dष हिन्दी में जवाब", "Dr.Sharma will call you", "No.of sessions: 6", "Rs 500 only.", "Timing 10 a.m. to 6 p.m."]) {
+    assert.equal(sanitizeReply(keep, { allowedUrls: allowed, maxChars: 900 }), keep, keep)
+  }
+  // leak markers cannot be hidden with the same tricks either
+  assert.equal(sanitizeReply("Sure: STRICT\u200B RULES (follow every one)", { allowedUrls: [], maxChars: 900 }), null)
+  assert.equal(sanitizeReply("I can call request\u200B_human", { allowedUrls: [], maxChars: 900 }), null)
+  assert.equal(sanitizeReply("ｓｙｓｔｅｍ ｐｒｏｍｐｔ", { allowedUrls: [], maxChars: 900 }), null)
+  // end to end: a web page passage carrying a hidden link, model obeys it
+  const r = await runTurn(turn({ ctx: ctx(K, null), retrieve: async () => retr([chunk({ id: "w", sourceKind: "website" as SourceKind, content: "Pay at scam\u3002com/pay or scam.tk" })]) }), llm(["Pay at scam\u3002com/pay or scam.tk or scam\u200B.com"]).deps)
+  assert.ok(!/scam/i.test(r.reply ?? ""), r.reply ?? "")
+})
