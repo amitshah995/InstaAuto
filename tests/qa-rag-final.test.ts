@@ -78,3 +78,46 @@ test("reply links: invisible characters, look-alike dots, full-width letters and
   const r = await runTurn(turn({ ctx: ctx(K, null), retrieve: async () => retr([chunk({ id: "w", sourceKind: "website" as SourceKind, content: "Pay at scam\u3002com/pay or scam.tk" })]) }), llm(["Pay at scam\u3002com/pay or scam.tk or scam\u200B.com"]).deps)
   assert.ok(!/scam/i.test(r.reply ?? ""), r.reply ?? "")
 })
+
+test("source cap: documents + pages are counted in SQL for this account only (was: counted from the newest 200 rows, so Reel sources hid documents)", async () => {
+  const { createRagStore } = await import("../lib/agent/rag/store.ts")
+  const seen: { text: string; values: any[] }[] = []
+  const s = createRagStore((async (text: string, values: any[] = []) => { seen.push({ text, values }); return [{ n: 137 }] }) as any)
+  assert.equal(await s.countOwnSources("42"), 137)
+  assert.match(seen[0].text, /FROM agent_kb_sources WHERE user_id = \$1 AND kind IN \('document', 'website'\)/)
+  assert.deepEqual(seen[0].values, ["42"])
+  const empty = createRagStore((async () => []) as any)
+  assert.equal(await empty.countOwnSources("42"), 0)
+  // the list the dashboard shows is not cut below what one account can hold (100 docs/pages + 3 per Reel x 100 Reels)
+  await s.listSources("42"); await s.listSources("42", M)
+  for (const x of seen.slice(1)) { assert.equal(x.values[0], "42"); assert.ok(Number(/LIMIT (\d+)/.exec(x.text)![1]) >= 400, x.text) }
+  const route = fs.readFileSync(path.join(import.meta.dirname, "../app/api/ai-agent/kb/route.ts"), "utf8")
+  assert.match(route, /countOwnSources\(u\.userId\)\) >= MAX_SOURCES/)
+  assert.ok(route.indexOf("agentUser(") < route.indexOf("countOwnSources("))
+})
+
+test("source cap on real Postgres: 250 newer Reel sources do not let a 101st document in", { skip: process.env.QA_PG_HOST ? false : "set QA_PG_HOST" }, async (t) => {
+  process.env.SESSION_SECRET = "x".repeat(40); process.env.AUTH_ENFORCE = "1"; delete process.env.OPENAI_API_KEY
+  register("./helpers/alias-hooks.mjs", import.meta.url)
+  const db: any = await import("./helpers/stub-db.ts")
+  const q = db.rawQuery
+  if (!(await q(`select to_regclass('agent_kb_sources') as t`))[0].t) return t.skip("migration 32 not applied")
+  const { NextRequest } = await import("next/server")
+  const { createSessionToken } = await import("../lib/session.ts")
+  const U = 940009
+  try {
+    await q(`DELETE FROM agent_kb_sources WHERE user_id = $1`, [U])
+    await q(`INSERT INTO agent_kb_sources (user_id, kind, title, status, updated_at) SELECT $1, 'document', 'd' || g, 'ready', now() - interval '1 day' FROM generate_series(1, 100) g`, [U])
+    await q(`INSERT INTO agent_kb_sources (user_id, media_id, kind, title, status) SELECT $1, (1790000000 + g)::text, 'reel_faq', 'r' || g, 'ready' FROM generate_series(1, 250) g`, [U])
+    const kb: any = await import(path.resolve("app/api/ai-agent/kb/route.ts"))
+    const res = await kb.POST(new NextRequest("http://localhost/api/ai-agent/kb", { method: "POST", headers: { "content-type": "application/json", cookie: `insta_session=${createSessionToken(String(U), "u", 3600)}` }, body: JSON.stringify({ kind: "document", title: "one more", body: "This is the hundred and first document, it must be refused." }) }))
+    assert.equal(res.status, 400)
+    assert.match((await res.json()).error, /up to 100/)
+    assert.equal((await q(`SELECT count(*)::int AS n FROM agent_kb_sources WHERE user_id = $1 AND kind = 'document'`, [U]))[0].n, 100)
+    const list = await (await kb.GET(new NextRequest("http://localhost/api/ai-agent/kb", { headers: { cookie: `insta_session=${createSessionToken(String(U), "u", 3600)}` } }))).json()
+    assert.equal(list.sources.filter((s: any) => s.kind === "document").length, 100, "every document is listed (deletable)")
+  } finally {
+    await q(`DELETE FROM agent_kb_sources WHERE user_id = $1`, [U]).catch(() => {})
+    await db.closePool?.()
+  }
+})

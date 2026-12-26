@@ -89,12 +89,22 @@ export function createRagStore(q: QueryFn) {
       return rows[0] ? { ...toSource(rows[0]), rawText: rows[0].raw_text ?? null } : null
     },
 
-    /** The account's sources, newest first. mediaId filters to that Reel's sources plus business-wide ones. */
+    /**
+     * The account's sources, newest first. mediaId filters to that Reel's sources plus business-wide ones. The limit is above what
+     * an account can hold (100 documents/pages + 3 per Reel for the 100 Reels the Knowledge editor lists), so the dashboard never hides
+     * a source the owner may want to delete.
+     */
     async listSources(userId: string | number, mediaId?: string | null): Promise<SourceRow[]> {
       const rows = mediaId
-        ? await q(`SELECT * FROM agent_kb_sources WHERE user_id = $1 AND (media_id = $2 OR media_id IS NULL) ORDER BY updated_at DESC LIMIT 200`, [userId, mediaId])
-        : await q(`SELECT * FROM agent_kb_sources WHERE user_id = $1 ORDER BY updated_at DESC LIMIT 200`, [userId])
+        ? await q(`SELECT * FROM agent_kb_sources WHERE user_id = $1 AND (media_id = $2 OR media_id IS NULL) ORDER BY updated_at DESC LIMIT 500`, [userId, mediaId])
+        : await q(`SELECT * FROM agent_kb_sources WHERE user_id = $1 ORDER BY updated_at DESC LIMIT 500`, [userId])
       return rows.map(toSource)
+    },
+
+    /** How many pasted documents and imported pages the account has (the 100 cap). Counted in SQL, not from a capped list. */
+    async countOwnSources(userId: string | number): Promise<number> {
+      const rows = await q(`SELECT count(*)::int AS n FROM agent_kb_sources WHERE user_id = $1 AND kind IN ('document', 'website')`, [userId])
+      return Number(rows[0]?.n) || 0
     },
 
     async deleteSource(userId: string | number, id: string) {

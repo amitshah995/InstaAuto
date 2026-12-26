@@ -37,7 +37,7 @@ export async function POST(request: NextRequest) {
   if (!rateAllowed(u.userId, "kb-add", 10)) return tooManyResponse() // each add may call the embeddings API and fetch a page
   try {
     const store = ragStore()
-    if ((await store.listSources(u.userId)).filter((s) => s.kind === "document" || s.kind === "website").length >= MAX_SOURCES) {
+    if ((await store.countOwnSources(u.userId)) >= MAX_SOURCES) {
       return NextResponse.json({ error: `You can add up to ${MAX_SOURCES} documents and pages. Delete one first.` }, { status: 400 })
     }
     if (body?.kind === "website") {
