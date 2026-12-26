@@ -133,6 +133,10 @@ export function ConversationList({ userId, currentUsername, selectedId, onSelect
                                     )}>
                                         {conv.recipient_username}
                                     </span>
+                                    {/* thread_owner comes from migration 40 (lib/handover/*); absent before it runs */}
+                                    {(conv as any).thread_owner === "other" && (
+                                        <span className="ml-1 mr-auto shrink-0 rounded-full bg-brand-soft px-1.5 py-0.5 text-[9px] font-semibold text-brand">Meta AI</span>
+                                    )}
                                     <span className="text-[10px] text-muted-foreground whitespace-nowrap">
                                         {new Date(conv.last_message_at).toLocaleDateString([], { month: 'short', day: 'numeric' })}
                                     </span>

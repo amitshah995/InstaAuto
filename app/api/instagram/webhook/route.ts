@@ -24,6 +24,8 @@ import {
   pickLiveAutomation,
   readCommentValue,
 } from "@/lib/automations/comment-events"
+import { handleThreadSignals } from "@/lib/handover/webhook"
+import { threadBlocked } from "@/lib/handover/store"
 
 // No default token: a guessable fallback would let anyone subscribe. If this env var is unset, verification fails.
 const WEBHOOK_VERIFY_TOKEN = process.env.INSTAGRAM_WEBHOOK_VERIFY_TOKEN || ""
@@ -281,6 +283,10 @@ export async function POST(request: NextRequest) {
         continue
       }
 
+      // Conversation ownership (Meta Business AI handover): standby messages, pass/take thread control. Runs before any
+      // automation so a chat owned by another app is never answered (lib/handover/*).
+      await handleThreadSignals(user, entry)
+
       const { data: automations } = await supabase
         .from("automations")
         .select("*")
@@ -364,6 +370,12 @@ export async function POST(request: NextRequest) {
 
             console.log(`[v0] ✅ Comment Match: "${match.name}" (ID: ${match.id})`)
             const content = match.response_content
+
+            // Another app (e.g. Meta Business AI) owns the chat with this person: send nothing automatic (lib/handover/*).
+            if (await threadBlocked(user.id, senderId)) {
+              await logRun(supabase, { userId: user.id, igsid: senderId, automationId: match.id, eventType: "comment", triggerText: commentText, matched: true, actionStatus: "skipped", errorMessage: "Meta AI is handling this chat" })
+              continue
+            }
 
             // "Next post" rule seeing its first eligible post: bind it to this post before anything is sent.
             if (pinNextPost) {
@@ -659,6 +671,11 @@ export async function POST(request: NextRequest) {
             })
           }
 
+          if (match && (await threadBlocked(user.id, senderId))) {
+            console.log(`[handover] Story automation skipped: another app owns this chat`)
+            match = null
+          }
+
           if (match) {
             console.log(`✨ Story automation matched: ${match.name}`)
 
@@ -823,6 +840,12 @@ export async function POST(request: NextRequest) {
               actionStatus: "skipped",
               errorMessage: "Human handoff active",
             })
+            continue
+          }
+
+          // Another app (e.g. Meta Business AI) owns this chat: stay silent until Meta passes it back (lib/handover/*).
+          if (await threadBlocked(user.id, senderId)) {
+            await logRun(supabase, { userId: user.id, igsid: senderId, eventType: triggerType === "postback" ? "postback" : "dm", triggerText: triggerValue, matched: false, actionStatus: "skipped", errorMessage: "Meta AI is handling this chat" })
             continue
           }
 

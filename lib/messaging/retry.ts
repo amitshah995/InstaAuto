@@ -28,6 +28,7 @@ export type FailureReason =
   | "invalid"
   | "spam"
   | "unavailable"
+  | "thread_owner"
   | "unknown"
 
 export interface Classification {
@@ -42,6 +43,12 @@ const RATE_LIMIT_CODES = new Set([4, 17, 32, 613, 80002, 80006])
 const SERVER_CODES = new Set([1, 2])
 // Subcode for "message sent outside of allowed window" (24h rule, or 7 days for private replies).
 const WINDOW_SUBCODES = new Set([2534022, 2018278])
+// "Your app is not the thread owner" (another app, e.g. Meta Business AI, owns the chat): 100/2534037 and 10/2018300.
+// Retrying cannot help; wait for pass_thread_control. See lib/handover/protocol.ts and
+// https://developers.facebook.com/documentation/business-messaging/messenger-platform/error-codes
+const THREAD_OWNER_SUBCODES = new Set([2534037, 2018300])
+// 613/2018338: the person finds our messages bothersome. Meta says to slow down for that person, not retry.
+const BOTHERSOME_SUBCODES = new Set([2018338])
 
 /** Decides whether a failed send may be retried. Anything unknown is treated as permanent (safe). */
 export function classifyFailure(input: {
@@ -57,6 +64,8 @@ export function classifyFailure(input: {
 
   // Permanent classes are checked FIRST so a 5xx wrapper around a token error is never retried.
   if (sub !== undefined && WINDOW_SUBCODES.has(sub)) return { kind: "permanent", reason: "window" }
+  if (sub !== undefined && THREAD_OWNER_SUBCODES.has(sub)) return { kind: "permanent", reason: "thread_owner" }
+  if (sub !== undefined && BOTHERSOME_SUBCODES.has(sub)) return { kind: "permanent", reason: "spam" }
   if (code === 190) return { kind: "permanent", reason: "token" }
   if (code === 368) return { kind: "permanent", reason: "spam" }
   if (code === 551) return { kind: "permanent", reason: "unavailable" }
