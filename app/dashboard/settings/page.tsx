@@ -232,6 +232,10 @@ export default function SettingsPage() {
           >
             <Shield className="w-3.5 h-3.5 text-brand" /> Legal & DAR
           </button>
+          {/* Separate page: personal access tokens + MCP setup (app/dashboard/settings/api/page.tsx). */}
+          <Link href="/dashboard/settings/api" className="px-3.5 py-1.5 rounded-xl text-xs font-bold transition-all flex items-center gap-1.5 text-muted-foreground hover:text-foreground">
+            <KeyRound className="w-3.5 h-3.5 text-brand" /> API & MCP
+          </Link>
         </div>
       </div>
 
