@@ -50,6 +50,8 @@ export function buildKnowledgeBlock(ctx: AgentContext, view: KnowledgeView = { m
       parts.push("retrieved_passages:")
       view.passages.slice(0, 5).forEach((p, i) => parts.push(`passage_${i + 1} (source: ${cleanUntrusted(p.title, 80) || "knowledge"}): ${cleanUntrusted(p.content, 1600)}`))
     }
+    // The Settings business context is never indexed, so retrieval can never find it: keep it (it is small and owner-written).
+    if (ctx.businessContext) parts.push(`about_the_business: ${cleanUntrusted(ctx.businessContext, 1500)}`)
     return `<business_knowledge>\n${parts.join("\n")}\n</business_knowledge>`
   }
   if (k) {
