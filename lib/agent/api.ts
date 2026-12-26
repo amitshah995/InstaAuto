@@ -30,12 +30,37 @@ export function failure(tag: string, e: unknown) {
 export async function readJsonLimited(request: NextRequest, maxChars: number): Promise<{ body: any; tooBig: false } | { tooBig: true }> {
   const declared = Number(request.headers.get("content-length"))
   if (Number.isFinite(declared) && declared > maxChars * 4) return { tooBig: true }
-  const raw = await request.text().catch(() => "")
-  if (raw.length > maxChars) return { tooBig: true }
+  // Read with the cap applied while streaming: a chunked body (no Content-Length) is never buffered whole before the check.
+  const raw = await readTextCapped(request, maxChars * 4)
+  if (raw === null || raw.length > maxChars) return { tooBig: true }
   try {
     return { body: raw ? JSON.parse(raw) : {}, tooBig: false }
   } catch {
     return { body: {}, tooBig: false }
+  }
+}
+/** The body as text, or null as soon as more than maxBytes arrived (the rest is not read). Unreadable body = "". */
+async function readTextCapped(request: NextRequest, maxBytes: number): Promise<string | null> {
+  const body = request.body
+  if (!body) return ""
+  const reader = body.getReader()
+  const dec = new TextDecoder()
+  let size = 0
+  let out = ""
+  try {
+    for (;;) {
+      const { done, value } = await reader.read()
+      if (done) break
+      size += value.byteLength
+      if (size > maxBytes) {
+        reader.cancel().catch(() => {})
+        return null
+      }
+      out += dec.decode(value, { stream: true })
+    }
+    return out + dec.decode()
+  } catch {
+    return ""
   }
 }
 export const tooBigResponse = () => NextResponse.json({ error: "That request is too large." }, { status: 413 })

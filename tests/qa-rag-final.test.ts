@@ -121,3 +121,24 @@ test("source cap on real Postgres: 250 newer Reel sources do not let a 101st doc
     await db.closePool?.()
   }
 })
+
+test("body cap is enforced while streaming: a chunked body with no Content-Length is cut off, not buffered whole; normal and multi-byte bodies still parse", async () => {
+  register("./helpers/alias-hooks.mjs", import.meta.url)
+  const { NextRequest } = await import("next/server")
+  const api: any = await import("../lib/agent/api.ts")
+  let pulls = 0, cancelled = false
+  const endless = new ReadableStream<Uint8Array>({ pull(c) { pulls++; c.enqueue(new Uint8Array(1 << 20).fill(0x61)) }, cancel() { cancelled = true } })
+  const req = new NextRequest("http://localhost/x", { method: "POST", headers: { "content-type": "application/json" }, body: endless, duplex: "half" } as any)
+  assert.equal(req.headers.get("content-length"), null)
+  assert.deepEqual(await api.readJsonLimited(req, 10_000), { tooBig: true })
+  assert.ok(pulls <= 3, `read ${pulls} MB of an endless body`)
+  assert.ok(cancelled, "stream cancelled")
+  // streamed multi-byte JSON split mid-character still decodes
+  const json = Buffer.from(JSON.stringify({ title: "हिन्दी 😀 doc", body: "x" }))
+  const split = new ReadableStream<Uint8Array>({ start(c) { c.enqueue(json.subarray(0, 12)); c.enqueue(json.subarray(12)); c.close() } })
+  assert.deepEqual(await api.readJsonLimited(new NextRequest("http://localhost/x", { method: "POST", body: split, duplex: "half" } as any), 1000), { body: { title: "हिन्दी 😀 doc", body: "x" }, tooBig: false })
+  // a body under the byte limit but over the character limit is still refused; an erroring stream reads as an empty body
+  assert.deepEqual(await api.readJsonLimited(new NextRequest("http://localhost/x", { method: "POST", body: JSON.stringify({ a: "y".repeat(150) }) }), 100), { tooBig: true })
+  const broken = new ReadableStream<Uint8Array>({ pull(c) { c.error(new Error("socket reset")) } })
+  assert.deepEqual(await api.readJsonLimited(new NextRequest("http://localhost/x", { method: "POST", body: broken, duplex: "half" } as any), 100), { body: {}, tooBig: false })
+})
