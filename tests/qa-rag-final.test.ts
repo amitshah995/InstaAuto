@@ -142,3 +142,21 @@ test("body cap is enforced while streaming: a chunked body with no Content-Lengt
   const broken = new ReadableStream<Uint8Array>({ pull(c) { c.error(new Error("socket reset")) } })
   assert.deepEqual(await api.readJsonLimited(new NextRequest("http://localhost/x", { method: "POST", body: broken, duplex: "half" } as any), 100), { body: {}, tooBig: false })
 })
+
+test("Reel knowledge save (re-indexes + embeds on every PUT): body cap before auth, per-account rate guard before any database work", async () => {
+  process.env.SESSION_SECRET = "x".repeat(40); process.env.AUTH_ENFORCE = "1"
+  register("./helpers/alias-hooks.mjs", import.meta.url)
+  const { NextRequest } = await import("next/server")
+  const { createSessionToken } = await import("../lib/session.ts")
+  const know: any = await import(path.resolve("app/api/ai-agent/knowledge/route.ts"))
+  const put = (who: string | null, body: string) => know.PUT(new NextRequest("http://localhost/api/ai-agent/knowledge", { method: "PUT", headers: { "content-type": "application/json", ...(who ? { cookie: `insta_session=${createSessionToken(who, "u", 3600)}` } : {}) }, body }))
+  assert.equal((await put(null, JSON.stringify({ mediaId: M, caption: "z".repeat(200_000) }))).status, 413, "oversized body refused before auth")
+  assert.equal((await put(null, JSON.stringify({ mediaId: M, caption: "ok" }))).status, 401, "no session")
+  // invalid bodies never reach the database, so the guard can be exercised without one
+  const codes: number[] = []
+  for (let i = 0; i < 32; i++) codes.push((await put("950001", JSON.stringify({ mediaId: "bad" }))).status)
+  assert.deepEqual([codes.slice(0, 30).every((c) => c === 400), codes[30], codes[31]], [true, 429, 429])
+  assert.equal((await put("950002", JSON.stringify({ mediaId: "bad" }))).status, 400, "per account: another account is not throttled")
+  const src = fs.readFileSync(path.resolve("app/api/ai-agent/knowledge/route.ts"), "utf8")
+  assert.ok(!/request\.json\(\)/.test(src) && src.indexOf("rateAllowed(") < src.indexOf("upsertKnowledge("))
+})

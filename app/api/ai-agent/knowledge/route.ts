@@ -5,7 +5,7 @@
  */
 import { type NextRequest, NextResponse } from "next/server"
 import { rawQuery } from "@/lib/supabase-server"
-import { agentUser, failure } from "@/lib/agent/api"
+import { agentUser, failure, rateAllowed, readJsonLimited, tooBigResponse, tooManyResponse } from "@/lib/agent/api"
 import { createAgentStore, sanitizeKnowledgeInput } from "@/lib/agent/store"
 import { reindexReel, removeReel } from "@/lib/agent/rag/service"
 
@@ -20,9 +20,13 @@ export async function GET(request: NextRequest) {
 }
 
 export async function PUT(request: NextRequest) {
-  const body = await request.json().catch(() => ({}))
+  // Real knowledge is under 30,000 characters (caption 2200, offer 1000, 20 FAQs of 1100); 100,000 is generous.
+  const read = await readJsonLimited(request, 100_000)
+  if (read.tooBig) return tooBigResponse()
+  const body = read.body
   const u = agentUser(request, body?.userId)
   if (!u.ok) return u.res
+  if (!rateAllowed(u.userId, "kb-reel", 30)) return tooManyResponse() // every save re-indexes the Reel (embeddings calls)
   const k = sanitizeKnowledgeInput(body)
   if (!k) return NextResponse.json({ error: "Choose a Reel (a numeric media id is required)." }, { status: 400 })
   if (!k.offer && k.faqs.length === 0 && !k.caption) return NextResponse.json({ error: "Add at least a caption, an offer or one FAQ." }, { status: 400 })
