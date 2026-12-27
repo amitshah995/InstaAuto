@@ -2,8 +2,11 @@ import { type NextRequest, NextResponse } from "next/server"
 import fs from "fs"
 import path from "path"
 import { authorizeUser } from "@/lib/auth"
+import { requireRole } from "@/lib/roles/require-role"
 
 export async function POST(request: NextRequest) {
+  const role = await requireRole(request, "content.write") // agency roles (lib/roles/matrix.ts)
+  if (!role.ok) return role.res
   try {
     const formData: any = await request.formData()
     const file = formData.get("file") as File | null

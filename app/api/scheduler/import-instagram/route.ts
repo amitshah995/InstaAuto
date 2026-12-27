@@ -3,8 +3,11 @@ import { getSupabaseServerClient } from "@/lib/supabase-server"
 import { getSessionUserId } from "@/lib/auth"
 import fs from "fs"
 import path from "path"
+import { requireRole } from "@/lib/roles/require-role"
 
 export async function POST(request: NextRequest) {
+  const role = await requireRole(request, "content.write") // agency roles (lib/roles/matrix.ts)
+  if (!role.ok) return role.res
     try {
         const userId = getSessionUserId(request)
         if (!userId) return NextResponse.json({ error: "Not authenticated" }, { status: 401 })

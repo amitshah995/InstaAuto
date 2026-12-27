@@ -8,6 +8,7 @@ import { rawQuery } from "@/lib/supabase-server"
 import { agentUser, failure, rateAllowed, readJsonLimited, tooBigResponse, tooManyResponse } from "@/lib/agent/api"
 import { createAgentStore, sanitizeKnowledgeInput } from "@/lib/agent/store"
 import { reindexReel, removeReel } from "@/lib/agent/rag/service"
+import { requireRole } from "@/lib/roles/require-role"
 
 export async function GET(request: NextRequest) {
   const u = agentUser(request)
@@ -20,6 +21,8 @@ export async function GET(request: NextRequest) {
 }
 
 export async function PUT(request: NextRequest) {
+  const role = await requireRole(request, "ai_agent.write") // agency roles (lib/roles/matrix.ts)
+  if (!role.ok) return role.res
   // Real knowledge is under 30,000 characters (caption 2200, offer 1000, 20 FAQs of 1100); 100,000 is generous.
   const read = await readJsonLimited(request, 100_000)
   if (read.tooBig) return tooBigResponse()
@@ -48,6 +51,8 @@ export async function PUT(request: NextRequest) {
 }
 
 export async function DELETE(request: NextRequest) {
+  const role = await requireRole(request, "ai_agent.write") // agency roles (lib/roles/matrix.ts)
+  if (!role.ok) return role.res
   const u = agentUser(request)
   if (!u.ok) return u.res
   const mediaId = request.nextUrl.searchParams.get("mediaId") || ""

@@ -8,6 +8,7 @@ import { MAX_CAPTION, MAX_IMAGES_PER_POST, MAX_POSTS_PER_USER, MAX_PRODUCTS_PER_
 import { hasIgMediaColumn } from "@/lib/shop/schema"
 import { fetchOwnMedia } from "@/lib/shop/ig-media"
 import { parseInstagramUrl } from "@/lib/shop/video"
+import { requireRole } from "@/lib/roles/require-role"
 
 const PostSchema = z.object({
   kind: z.enum(["images", "reel"]),
@@ -52,6 +53,8 @@ export async function GET(request: NextRequest) {
 }
 
 export async function POST(request: NextRequest) {
+  const role = await requireRole(request, "content.write") // agency roles (lib/roles/matrix.ts)
+  if (!role.ok) return role.res
   const userId = getSessionUserId(request)
   if (!userId) return unauthorized()
   const parsed = PostSchema.safeParse(await request.json().catch(() => null))
@@ -115,6 +118,8 @@ export async function POST(request: NextRequest) {
 }
 
 export async function DELETE(request: NextRequest) {
+  const role = await requireRole(request, "content.write") // agency roles (lib/roles/matrix.ts)
+  if (!role.ok) return role.res
   const userId = getSessionUserId(request)
   if (!userId) return unauthorized()
   const id = request.nextUrl.searchParams.get("id")

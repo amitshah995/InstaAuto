@@ -9,8 +9,11 @@ import { type NextRequest, NextResponse } from "next/server"
 import { rawQuery } from "@/lib/supabase-server"
 import { agentUser, failure } from "@/lib/agent/api"
 import { createAgentStore } from "@/lib/agent/store"
+import { requireRole } from "@/lib/roles/require-role"
 
 export async function POST(request: NextRequest) {
+  const role = await requireRole(request, "ai_agent.write") // agency roles (lib/roles/matrix.ts)
+  if (!role.ok) return role.res
   const body = await request.json().catch(() => ({}))
   const u = agentUser(request, body?.userId)
   if (!u.ok) return u.res
@@ -47,6 +50,8 @@ export async function POST(request: NextRequest) {
 }
 
 export async function DELETE(request: NextRequest) {
+  const role = await requireRole(request, "ai_agent.write") // agency roles (lib/roles/matrix.ts)
+  if (!role.ok) return role.res
   const u = agentUser(request)
   if (!u.ok) return u.res
   try {

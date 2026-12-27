@@ -8,6 +8,7 @@
 import { type NextRequest, NextResponse } from "next/server"
 import { authorizeUser } from "@/lib/auth"
 import { dismissFailedSends, getSendHealth } from "@/lib/messaging/failed-sends"
+import { requireRole } from "@/lib/roles/require-role"
 
 export async function GET(request: NextRequest) {
   const auth = authorizeUser(request, request.nextUrl.searchParams.get("userId"))
@@ -16,6 +17,8 @@ export async function GET(request: NextRequest) {
 }
 
 export async function POST(request: NextRequest) {
+  const role = await requireRole(request, "settings.manage") // agency roles (lib/roles/matrix.ts)
+  if (!role.ok) return role.res
   const body = await request.json().catch(() => ({}))
   const auth = authorizeUser(request, body?.userId)
   if (!auth.ok) return NextResponse.json({ error: auth.error }, { status: auth.status })

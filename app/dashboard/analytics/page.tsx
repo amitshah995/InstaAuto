@@ -27,6 +27,7 @@ import {
   Pie,
   Cell
 } from "recharts"
+import { RevenuePanel } from "@/components/revenue/RevenuePanel"
 
 interface RecentActivityItem {
     id: string
@@ -597,6 +598,8 @@ export default function AnalyticsPage() {
                     </div>
                 </Card>
             </div>
+            {/* Revenue attribution (components/revenue/RevenuePanel.tsx) */}
+            <RevenuePanel />
         </div>
     )
 }

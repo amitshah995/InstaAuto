@@ -5,6 +5,7 @@ import { getSessionUserId } from "@/lib/auth"
 import { cleanImageUrl, fetchProductImage } from "@/lib/links/image"
 import { hasPriceColumns, linkOrder, priceSelect } from "@/lib/shop/schema"
 import { MAX_LINKS_PER_USER, makeSlug, siteBase, validateDestination } from "@/lib/links/core"
+import { requireRole } from "@/lib/roles/require-role"
 
 const CreateSchema = z.object({
   title: z.string().trim().min(1).max(80),
@@ -51,6 +52,8 @@ export async function GET(request: NextRequest) {
 }
 
 export async function POST(request: NextRequest) {
+  const role = await requireRole(request, "content.write") // agency roles (lib/roles/matrix.ts)
+  if (!role.ok) return role.res
   const userId = getSessionUserId(request)
   if (!userId) return unauthorized()
   const parsed = CreateSchema.safeParse(await request.json().catch(() => null))
@@ -84,6 +87,8 @@ export async function POST(request: NextRequest) {
 }
 
 export async function PATCH(request: NextRequest) {
+  const role = await requireRole(request, "content.write") // agency roles (lib/roles/matrix.ts)
+  if (!role.ok) return role.res
   const userId = getSessionUserId(request)
   if (!userId) return unauthorized()
   const parsed = PatchSchema.safeParse(await request.json().catch(() => null))
@@ -131,6 +136,8 @@ export async function PATCH(request: NextRequest) {
 }
 
 export async function DELETE(request: NextRequest) {
+  const role = await requireRole(request, "content.write") // agency roles (lib/roles/matrix.ts)
+  if (!role.ok) return role.res
   const userId = getSessionUserId(request)
   if (!userId) return unauthorized()
   const id = request.nextUrl.searchParams.get("id")

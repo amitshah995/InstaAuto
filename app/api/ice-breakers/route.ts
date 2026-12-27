@@ -1,6 +1,7 @@
 import { type NextRequest, NextResponse } from "next/server"
 import { getSupabaseServerClient } from "@/lib/supabase-server"
 import { authorizeUser } from "@/lib/auth"
+import { requireRole } from "@/lib/roles/require-role"
 
 export async function GET(request: NextRequest) {
     try {
@@ -26,6 +27,8 @@ export async function GET(request: NextRequest) {
 }
 
 export async function POST(request: NextRequest) {
+  const role = await requireRole(request, "automations.write") // agency roles (lib/roles/matrix.ts)
+  if (!role.ok) return role.res
     try {
         const body = await request.json()
         const { userId: claimedUserId, iceBreakers } = body // Array of ice breakers

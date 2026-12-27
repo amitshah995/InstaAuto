@@ -8,8 +8,11 @@ import { rawQuery } from "@/lib/supabase-server"
 import { agentUser, failure, rateAllowed, readJsonLimited, tooBigResponse, tooManyResponse } from "@/lib/agent/api"
 import { createAgentStore } from "@/lib/agent/store"
 import { reindexSource } from "@/lib/agent/rag/service"
+import { requireRole } from "@/lib/roles/require-role"
 
 export async function POST(request: NextRequest) {
+  const role = await requireRole(request, "ai_agent.write") // agency roles (lib/roles/matrix.ts)
+  if (!role.ok) return role.res
   const read = await readJsonLimited(request, 10_000)
   if (read.tooBig) return tooBigResponse()
   const body = read.body

@@ -13,6 +13,7 @@ import { createAgentStore } from "@/lib/agent/store"
 import { aiSendIngestUrl, normalizeAiSendBaseUrl, AISEND_INGEST_PATH } from "@/lib/agent/aisend"
 import { LEAD_EVENT_EMAIL, LEAD_EVENT_WHATSAPP } from "@/lib/agent/payload"
 import { storeSecret } from "@/lib/webhooks/events"
+import { requireRole } from "@/lib/roles/require-role"
 
 const view = (c: any) =>
   c ? { configured: true, baseUrl: String(c.url).replace(AISEND_INGEST_PATH, ""), enabled: c.enabled === true, disabledReason: c.disabled_reason ?? null, hasKey: true } : { configured: false, baseUrl: "", enabled: false, disabledReason: null, hasKey: false }
@@ -28,6 +29,8 @@ export async function GET(request: NextRequest) {
 }
 
 export async function PUT(request: NextRequest) {
+  const role = await requireRole(request, "ai_agent.write") // agency roles (lib/roles/matrix.ts)
+  if (!role.ok) return role.res
   const body = await request.json().catch(() => ({}))
   const u = agentUser(request, body?.userId)
   if (!u.ok) return u.res
@@ -54,6 +57,8 @@ export async function PUT(request: NextRequest) {
 }
 
 export async function DELETE(request: NextRequest) {
+  const role = await requireRole(request, "ai_agent.write") // agency roles (lib/roles/matrix.ts)
+  if (!role.ok) return role.res
   const u = agentUser(request)
   if (!u.ok) return u.res
   try {

@@ -13,6 +13,7 @@ import { getSupabaseServerClient } from "@/lib/supabase-server"
 import { describeOwner } from "@/lib/handover/protocol"
 import { getThreadState, saveThreadState } from "@/lib/handover/store"
 import { callThreadControl, threadControlCapability } from "@/lib/handover/thread-control"
+import { requireRole } from "@/lib/roles/require-role"
 
 async function load(request: NextRequest, conversationId: string | null) {
   const userId = getSessionUserId(request)
@@ -41,6 +42,8 @@ export async function GET(request: NextRequest) {
 }
 
 export async function POST(request: NextRequest) {
+  const role = await requireRole(request, "inbox.reply") // agency roles (lib/roles/matrix.ts)
+  if (!role.ok) return role.res
   const body = await request.json().catch(() => ({}))
   const action = body?.action
   if (action !== "take" && action !== "hand_back") return NextResponse.json({ error: "Unknown action" }, { status: 400 })

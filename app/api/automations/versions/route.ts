@@ -2,6 +2,7 @@ import { type NextRequest, NextResponse } from "next/server"
 import { getSupabaseServerClient } from "@/lib/supabase-server"
 import { getSessionUserId } from "@/lib/auth"
 import { snapshotAutomation } from "@/lib/flows/versions"
+import { requireRole } from "@/lib/roles/require-role"
 
 // GET ?id=<automationId>  -> recent versions (newest first), owner only.
 export async function GET(request: NextRequest) {
@@ -28,6 +29,8 @@ export async function GET(request: NextRequest) {
 
 // POST { id, versionId } -> restore that version (the current state is saved as a version first).
 export async function POST(request: NextRequest) {
+  const role = await requireRole(request, "automations.write") // agency roles (lib/roles/matrix.ts)
+  if (!role.ok) return role.res
   const userId = getSessionUserId(request)
   if (!userId) return NextResponse.json({ error: "Not authenticated" }, { status: 401 })
   const body = await request.json().catch(() => null)

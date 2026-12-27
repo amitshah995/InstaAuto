@@ -3,12 +3,15 @@ import { z } from "zod"
 import { rawQuery } from "@/lib/supabase-server"
 import { getSessionUserId } from "@/lib/auth"
 import { hasPositionColumn } from "@/lib/shop/schema"
+import { requireRole } from "@/lib/roles/require-role"
 
 const Body = z.object({ ids: z.array(z.string().uuid()).min(1).max(200) })
 
 // POST /api/links/reorder { ids } : saves the owner's manual order (first id = top of the page).
 // The WHERE user_id guard means ids that belong to someone else are silently ignored, never reordered.
 export async function POST(request: NextRequest) {
+  const role = await requireRole(request, "content.write") // agency roles (lib/roles/matrix.ts)
+  if (!role.ok) return role.res
   const userId = getSessionUserId(request)
   if (!userId) return NextResponse.json({ error: "Not signed in" }, { status: 401 })
   const parsed = Body.safeParse(await request.json().catch(() => null))

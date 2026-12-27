@@ -8,6 +8,7 @@ import { toast } from "sonner"
 import { BRAND_NAME } from "@/lib/site"
 import { CelraLogo } from "@/components/ui/celra-logo"
 import { CelebrationAnimation } from "@/components/ui/celebration-animation"
+import { InsightsCard } from "@/components/revenue/InsightsCard"
 
 interface DashboardStats {
     metrics: {
@@ -457,6 +458,9 @@ export default function DashboardPage() {
                         ))}
                     </div>
                 )}
+
+                {/* Revenue insights for the last 30 days (components/revenue/InsightsCard.tsx) */}
+                {!selectedMedia && <InsightsCard />}
 
                 {/* Feature card: AI Sales Agent (own section under /dashboard/ai-agent) */}
                 {!selectedMedia && (
