@@ -188,3 +188,15 @@ export function remainingContent(content: any, sentCount: number): { steps: any[
   if (steps.length === 0) return null
   return { steps: steps.map((s, i) => (i === 0 ? { ...s, delay_seconds: 0 } : s)) }
 }
+
+/**
+ * How a queued sendSteps run ended. sendSteps returns one result per step it reached, in order; a Payment link / Document
+ * block that cannot be built is skipped (ok:false) and the sequence goes on, so "how many results are ok" is NOT the index
+ * of the failed step. resumeAt is the index of the step that stopped the run (retry from there, never resend a step).
+ *  - done: the last step reached went out (or the rest was handed to the delayed-step scheduler).
+ */
+export function queuedRunOutcome(r: { ok: boolean; scheduled?: boolean; results: Array<{ ok: boolean }> }): { done: true } | { done: false; resumeAt: number; anySent: boolean } {
+  const n = r.results.length
+  if (r.ok || r.scheduled || (n > 0 && r.results[n - 1].ok)) return { done: true }
+  return { done: false, resumeAt: Math.max(0, n - 1), anySent: r.results.some((x) => x.ok) }
+}

@@ -13,7 +13,7 @@ import { sendSteps } from "@/lib/messaging/send-steps"
 import { classifyFailure } from "@/lib/messaging/retry"
 import { emitEvent } from "@/lib/webhooks/events"
 import { threadBlocked } from "@/lib/handover/store"
-import { decideRetry, isExpired, rateLimitPauseSec, remainingContent, type BucketKind } from "@/lib/outbound/pacing"
+import { decideRetry, isExpired, queuedRunOutcome, rateLimitPauseSec, remainingContent, type BucketKind } from "@/lib/outbound/pacing"
 import { pauseBucket, secondsUntilToken, takeToken, type QueuePayload } from "@/lib/outbound/queue"
 import { CLAIM_JOBS_SQL } from "@/lib/outbound/sql"
 
@@ -204,7 +204,8 @@ async function processOne(job: Job, users: Map<number, any>, s: OutboundSummary)
   })
   const sentTexts = r.results.filter((x) => x.ok).map((x) => ({ text: x.text, messageId: x.messageId }))
   await saveToInbox(job, user, sentTexts)
-  if (r.ok) {
+  const outcome = queuedRunOutcome(r)
+  if (outcome.done) {
     await finish(job, "sent")
     await logRun(job, "sent")
     if (p.after?.agentStartMediaId && job.psid) {
@@ -231,8 +232,9 @@ async function processOne(job: Job, users: Map<number, any>, s: OutboundSummary)
     // Steps that already went out are never sent again: keep only the rest, addressed to the person directly.
     let payload: QueuePayload | undefined
     let kind: BucketKind | undefined
-    if (sentTexts.length > 0 && job.psid) {
-      const rest = remainingContent(p.content, sentTexts.length)
+    if (!outcome.done && outcome.anySent && job.psid) {
+      // Index of the failed step, not the count of sent ones: a skipped block step in between would shift it.
+      const rest = remainingContent(p.content, outcome.resumeAt)
       payload = { ...p, content: rest ?? { steps: [] }, firstRecipient: { id: job.psid } }
       kind = "dm"
     }

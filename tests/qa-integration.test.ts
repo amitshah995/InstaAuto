@@ -50,3 +50,24 @@ test("handover: follow-up cron and delayed-step scheduler check the thread owner
   assert.ok(body.indexOf("threadBlocked(job.user_id, job.psid)") > 0, "scheduler checks the owner")
   assert.ok(body.indexOf("threadBlocked(") < body.indexOf("sendSteps("), "before the first send")
 })
+
+test("queue + blocks: a skipped Payment link step never makes the worker resend an already-sent step", async () => {
+  const { queuedRunOutcome, remainingContent } = await import("../lib/outbound/pacing.ts")
+  const content = { steps: [{ text: "A" }, { type: "payment_link", product_key: "course" }, { text: "B" }, { text: "C" }] }
+  // A sent, block skipped (no keys), B sent, C failed (network) -> retry must start at C only.
+  const r = { ok: false, results: [{ ok: true }, { ok: false }, { ok: true }, { ok: false }] }
+  const o = queuedRunOutcome(r)
+  assert.equal(o.done, false)
+  if (!o.done) {
+    assert.equal(o.anySent, true)
+    assert.deepEqual(remainingContent(content, o.resumeAt)!.steps.map((s: any) => s.text), ["C"])
+  }
+  // Every step reached went out except a skipped block in the middle: the job is done, not failed.
+  assert.deepEqual(queuedRunOutcome({ ok: false, results: [{ ok: true }, { ok: false }, { ok: true }] }), { done: true })
+  // A lone unbuildable block: nothing sent, not done.
+  assert.deepEqual(queuedRunOutcome({ ok: false, results: [{ ok: false }] }), { done: false, resumeAt: 0, anySent: false })
+  // The rest went to the delayed-step scheduler.
+  assert.deepEqual(queuedRunOutcome({ ok: true, scheduled: true, results: [] }), { done: true })
+  const w = fs.readFileSync("lib/outbound/worker.ts", "utf8")
+  assert.match(w, /remainingContent\(p\.content, outcome\.resumeAt\)/)
+})
