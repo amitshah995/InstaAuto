@@ -80,3 +80,42 @@ test("queue + human handoff: a queued DM reply is cancelled if a teammate took t
   assert.ok(check < body.indexOf("sendSteps("), "before sending")
   assert.match(w, /SELECT human_handled FROM conversations WHERE user_id=\$1 AND recipient_id=\$2/)
 })
+
+test("roles: the hand-added guards on the integrated routes use the intended permission on every mutating handler", async () => {
+  const { can } = await import("../lib/roles/matrix.ts")
+  const expected: Record<string, string> = {
+    "app/api/automations/rewind/route.ts": "automations.write",
+    "app/api/inbox/conversations/thread-control/route.ts": "inbox.reply",
+    "app/api/ai-agent/gaps/route.ts": "ai_agent.write",
+    "app/api/ai-agent/goals/route.ts": "ai_agent.write",
+    "app/api/documents/route.ts": "content.write",
+    "app/api/payments/products/route.ts": "settings.manage",
+    "app/api/payments/settings/route.ts": "settings.manage",
+    "app/api/ai-agent/knowledge/route.ts": "ai_agent.write",
+    "app/api/automations/route.ts": "automations.write",
+  }
+  for (const [f, perm] of Object.entries(expected)) {
+    const src = fs.readFileSync(f, "utf8")
+    for (const m of src.matchAll(/export async function (POST|PUT|PATCH|DELETE)\b[\s\S]*?(?=\nexport async function|$)/g)) {
+      const first = /requireRole\(request, "([a-z_.]+)"/.exec(m[0])
+      assert.equal(first?.[1], perm, `${f} ${m[1]}`)
+      // The guard runs before the body is read or anything is written.
+      assert.ok(m[0].indexOf("requireRole(") < Math.min(...["request.json(", "readJsonLimited(", "rawQuery(", "Store()"].map((s) => (m[0].indexOf(s) < 0 ? Infinity : m[0].indexOf(s)))), `${f} ${m[1]} guard first`)
+    }
+  }
+  // Razorpay keys: only owner/admin; inbox agents and viewers can never send money links on their own or touch keys.
+  assert.deepEqual(["owner", "admin", "editor", "viewer", "agent"].filter((r) => can(r, "settings.manage")), ["owner", "admin"])
+  // The paid webhook is signature-only: no session, no role, and nothing is read before the account's own secret.
+  const wh = fs.readFileSync("lib/payments/service.ts", "utf8")
+  const h = wh.slice(wh.indexOf("export async function handlePaidWebhook"))
+  assert.ok(h.indexOf("verifyWebhookSignature(") < h.indexOf("parsePaymentLinkPaid("))
+  assert.ok(h.indexOf("verifyWebhookSignature(") < h.indexOf("markPaid("))
+})
+
+test("crons: the new cron routes refuse callers without the service secret", () => {
+  for (const f of ["app/api/cron/outbound/route.ts", "app/api/cron/agent-followups/route.ts"]) {
+    const src = fs.readFileSync(f, "utf8")
+    const g = src.slice(src.indexOf("export async function GET"))
+    assert.match(g, /^export async function GET\(request: NextRequest\) \{\n  if \(!isServiceAuthorized\(request\.headers\)\) return NextResponse\.json\(\{ error: "Unauthorized" \}, \{ status: 401 \}\)/)
+  }
+})
