@@ -101,6 +101,26 @@ Delivery: event id is deterministic per (account, person, Reel, kind), so retrie
 
 "Send test lead" (Setup step 1) delivers one clearly labelled email-only lead (`celra-test@example.com`, consent false) once, never a phone, because the receiver may message every new lead.
 
+## Retrieval (RAG)
+
+The agent no longer reads the whole Reel record on every turn when the knowledge is indexed. It searches first and shows the model only the best passages.
+
+**Data flow.** Saving Reel knowledge, pasting a document or importing a page splits the text into chunks (about 800 characters, 100 overlap, FAQ question and answer kept together, at most 200 chunks per source) and stores them in `agent_kb_chunks` with an OpenAI embedding (`text-embedding-3-small`, 1536 dims) in pgvector. On each turn `lib/agent/rag/retrieve.ts` builds a query from the latest message (plus the last user and assistant text when the message is 4 words or fewer, e.g. "kitna?"), embeds it (4s timeout) and calls `match_agent_chunks`. Only passages from this account, for this Reel or the whole business, above a minimum similarity are used: at most 5 passages and about 3000 characters. The prompt gets those passages plus the Reel title, offer headline and the business context from Settings (it is not indexed, so it is always kept), inside the same untrusted-data fence and with the same safety rules. If nothing relevant is found and the knowledge is large, the model is told no passage was found and hands over to a human. If the knowledge is small (under about 3500 characters) the whole record is used as before.
+
+**Fallbacks (never an error for the follower).** No `OPENAI_API_KEY`, embedding timeout or failure, no vector match: keyword search (Postgres full text with English/Hinglish/Devanagari terms and a few price/timing/place synonyms). Nothing indexed, migration 32 not run, or any retrieval error: the previous behaviour of putting the Reel record in the prompt. `AGENT_RAG=0` forces that previous behaviour server-wide.
+
+**Tenant safety.** Every query filters `user_id` first, `match_agent_chunks` takes the user id as a parameter, and chunks have a composite foreign key `(source_id, user_id)`. Row level security is not relied on. The same media id under two accounts never mixes. Re-indexing a source goes through the SQL function `replace_agent_chunks` (per-source advisory lock, delete + insert in one transaction), so overlapping re-indexes never duplicate chunks; it only runs for a source that belongs to the account.
+
+**Keyword fallback and partly indexed sources.** Synonyms of one intent (price, fees, cost, kitna...) count as one concept, so "price?" finds "Consultation charge: 500"; short terms (rs, fee, off) match whole words only. When vector search succeeds, up to 2 of the 5 slots go to keyword matches among chunks that have no vector (their embedding call failed), so a partly embedded source does not hide answers. A Reel saved before retrieval existed keeps using its whole knowledge until it is saved or re-indexed.
+
+**Sources.** Reel offer, caption and FAQs (re-indexed on every save), pasted documents (up to 60,000 characters), and one web page per import (https only, public addresses only, redirects re-checked, 8s and 1.5 MB limits, scripts and navigation stripped, links are not followed). PDF upload is not supported. Up to 100 documents and pages per account. Dashboard: Knowledge tab and Setup step 2 (sources, status, Re-index, Delete, Search test).
+
+**Cost.** Embeddings count in their own daily counter `embed_day` (limit twice `agentTurnsPerDay`, enforced only when `BILLING_ENABLED`). When it is used up, new questions fall back to keyword search and new chunks are stored without vectors. The Search test box also uses it. The Knowledge routes also have per-account rate guards (10 adds, 10 re-indexes, 20 searches and 30 Reel knowledge saves a minute per server instance) and refuse oversized bodies (413).
+
+**Privacy.** Chunk text and follower questions are sent to OpenAI to create embeddings. The text of pasted documents is stored in `agent_kb_sources.raw_text` so Re-index works. Links inside retrieved passages from the owner's own text (Reel offer, caption, FAQs, pasted documents) may appear in replies; links that exist only in an imported web page never do (third-party text), unless the same link is in the owner's own text. Invisible Unicode (tag characters, zero-width, bidi marks) is stripped from every passage before it reaches the model. Replies are checked again on the way out: invisible characters, look-alike dots and full-width letters inside a link are undone before the link filter runs, so a hidden link is still removed.
+
+**Owner checklist.** Run migration 32 on a database that has pgvector (Supabase: enabled by the migration); set `OPENAI_API_KEY` on the server (never in the repo); mention OpenAI in the privacy policy; after the first deploy open the Knowledge tab and press Re-index on existing Reels, then try Search test.
+
 ## Quotas and billing
 
 Each agent model call reserves one unit of a separate daily counter `agent_day` (`reserveAgentTurn`, plan field `agentTurnsPerDay`: 2000 on every plan for now (owner decision, to be tuned when pricing is final), editable in `lib/billing/plans.ts`). Blocking happens only when `BILLING_ENABLED` is on, like the other counters. The agent's outgoing DMs go through `sendSteps`, so they count as DMs as usual. The "Test the agent" panel uses the same counter. Not shown on the billing page yet.
@@ -112,8 +132,10 @@ Each agent model call reserves one unit of a separate daily counter `agent_day` 
 - `AGENT_ENABLED=0` switches the agent off server-wide
 - `TOKEN_ENCRYPTION_KEY` (existing) encrypts the AiSend key; without it the key is stored in plain text like other secrets would be
 - `BILLING_ENABLED` (existing) turns the quotas into blocks
+- `OPENAI_API_KEY` (optional) enables smart matching; without it keyword search is used
+- `AGENT_RAG=0` (optional) switches retrieval off; `AGENT_RAG_MIN_SIMILARITY` (optional, default 0.28) tunes the cut-off
 
-Run `migrations/31-ai-sales-agent.sql` (idempotent) after migrations 13 and 28.
+Run `migrations/31-ai-sales-agent.sql` (idempotent) after migrations 13 and 28, then `migrations/32-agent-rag.sql` (idempotent, needs pgvector).
 
 ## Deferred
 
@@ -121,3 +143,16 @@ Run `migrations/31-ai-sales-agent.sql` (idempotent) after migrations 13 and 28.
 - Meta Conversions API and ads audiences: deliberately not built, because of the health-data policy risk.
 - Redacting the phone in the webhook delivery log after success.
 - Per-Reel tone, multiple Reels per conversation, media other than Reels from the picker.
+
+## Growth features (feat/growth-b)
+
+- **Goals** (Setup > step 3): collect WhatsApp (default), collect email, book appointment (booking page from settings only),
+  sell a product (Razorpay payment button). Success is detected in code (lib/agent/goals.ts); Overview shows conversion.
+- **Goal tools** (lib/agent/goal-tools.ts): `send_payment_link(product_key)`, `send_document(doc_key)`, `send_booking_link()`.
+  Offered only when they apply; keys must be the owner's; capped per conversation; sent by the runtime after the reply.
+- **One follow-up**: scheduled after an agent reply (default 3 h); sent by `GET /api/cron/agent-followups`
+  (`Authorization: Bearer <CRON_SECRET>`, batch 25) only inside the 24 h window, once, never after handoff/takeover/opt-out.
+  Point the same pinger that calls `/api/cron/process-scheduled` at it every 5 to 15 minutes.
+- **Unanswered questions** (Knowledge tab): gaps stored PII-scrubbed, grouped per Reel; "Add answer" creates an FAQ and re-indexes.
+- **Payment links / Documents**: Settings > Products & payments and Settings > Documents. `PAYMENT_LINKS_ENABLED=1` and
+  `TOKEN_ENCRYPTION_KEY` are required for payments. Migrations 50-53.
