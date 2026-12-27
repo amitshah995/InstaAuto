@@ -19,6 +19,7 @@ import { applyTagChange, cleanTags } from "../contacts/segments.ts"
 import { sanitizeResponseContent } from "../automations/sanitize.ts"
 import type { QueryFn } from "./token-store.ts"
 import { rangeCounts, tolerant } from "../analytics/range-counts.ts"
+import { revenueInRange, toPaiseInt } from "../revenue/queries.ts"
 
 export interface ToolCtx {
   /** Workspace id from the verified token. First SQL parameter of every statement. */
@@ -96,7 +97,7 @@ export const MCP_TOOLS: ToolDef[] = [
   {
     name: "get_automation_stats",
     title: "Automation stats",
-    description: "Matches, DMs sent and failed sends for one automation over the last N days.",
+    description: "Matches, DMs sent, failed sends and attributed revenue (integer paise, INR) for one automation over the last N days.",
     scope: "read",
     shape: {
       automation_id: uuid.describe("Automation id from list_automations."),
@@ -117,7 +118,16 @@ export const MCP_TOOLS: ToolDef[] = [
           ),
         [{ matched: 0, sent: 0, failed: 0 }],
       )
-      return { automation: auto, days, ...runs }
+      const [rev] = await tolerant(
+        () =>
+          q(
+            `SELECT COUNT(*)::int AS n, COALESCE(SUM(amount_paise),0)::bigint AS paise
+               FROM revenue_events WHERE user_id=$1 AND automation_id::text=$2 AND currency='INR' AND paid_at > now() - $3::int * interval '1 day'`,
+            [ctx.accountId, a.automation_id, days],
+          ),
+        [{ n: 0, paise: 0 }],
+      )
+      return { automation: auto, days, ...runs, payments: Number(rev?.n || 0), revenue_paise: toPaiseInt(rev?.paise), currency: "INR" }
     },
   },
   {
@@ -271,7 +281,7 @@ export const MCP_TOOLS: ToolDef[] = [
   {
     name: "get_analytics_summary",
     title: "Analytics summary",
-    description: "Totals for a date range (UTC days, inclusive): comments matched, DMs sent/failed, new contacts, leads and link clicks.",
+    description: "Totals for a date range (UTC days, inclusive): comments matched, DMs sent/failed, new contacts, leads, link clicks and attributed revenue (integer paise).",
     scope: "read",
     shape: {
       from: z.string().regex(DATE_RE).describe("First day, YYYY-MM-DD."),
@@ -280,8 +290,8 @@ export const MCP_TOOLS: ToolDef[] = [
     run: async (ctx, a, q) => {
       const range = parseDateRange(a.from, a.to)
       if ("error" in range) return range
-      const counts = await rangeCounts(q, ctx.accountId, range.from, range.to)
-      return { from: range.from, to: range.to, ...counts }
+      const [counts, revenue] = await Promise.all([rangeCounts(q, ctx.accountId, range.from, range.to), revenueInRange(q, ctx.accountId, range.from, range.to)])
+      return { from: range.from, to: range.to, ...counts, revenue }
     },
   },
 ]

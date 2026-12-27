@@ -9,6 +9,7 @@ import { Loader2, Users, Search, Download, Mail, Phone, User, Tag, X } from "luc
 import { BroadcastPanel } from "@/components/contacts/broadcast-panel"
 import { allTags, cleanTag, cleanTags, matchesSegment, type Segment } from "@/lib/contacts/segments"
 import { useWorkspaceRole } from "@/hooks/use-workspace-role"
+import { MarkPaidButton } from "@/components/revenue/MarkPaidButton"
 
 interface Contact {
   id: string
@@ -226,6 +227,7 @@ export default function ContactsPage() {
                     <th key={k} className="p-3 font-bold text-xs text-muted-foreground uppercase tracking-wider">{k}</th>
                   ))}
                   <th className="p-3 font-bold text-xs text-muted-foreground uppercase tracking-wider">Added</th>
+                  {canWrite && <th className="p-3 font-bold text-xs text-muted-foreground uppercase tracking-wider">Sale</th>}
                 </tr>
               </thead>
               <tbody>
@@ -251,9 +253,9 @@ export default function ContactsPage() {
                         {cleanTags(c.tags).map((t) => (
                           <span key={t} className="inline-flex items-center gap-1 rounded-full bg-primary/10 text-primary text-[11px] font-semibold px-2 py-0.5">
                             #{t}
-                            <button aria-label={`Remove ${t}`} onClick={() => patch([c.id], { removeTags: [t] })} disabled={busy}>
+                            {canWrite && <button aria-label={`Remove ${t}`} onClick={() => patch([c.id], { removeTags: [t] })} disabled={busy}>
                               <X className="w-3 h-3" />
-                            </button>
+                            </button>}
                           </span>
                         ))}
                       </div>
@@ -262,6 +264,7 @@ export default function ContactsPage() {
                       <td key={k} className="p-3 text-muted-foreground">{c.custom_fields?.[k] ?? "—"}</td>
                     ))}
                     <td className="p-3 text-muted-foreground text-xs">{new Date(c.created_at).toLocaleDateString()}</td>
+                    {canWrite && <td className="p-3"><MarkPaidButton contactId={c.id} name={c.name} /></td>}
                   </tr>
                 ))}
               </tbody>

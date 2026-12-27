@@ -36,3 +36,33 @@ export async function revenueByAutomationInRange(q: QueryFn, accountId: string |
   )
   return rows.map((r: any) => ({ automationId: r.id, payments: Number(r.n || 0), amountPaise: toPaiseInt(r.paise) }))
 }
+
+/**
+ * Everything the revenue analytics view needs for a range: raw INR rows (grouped in lib/revenue/attribution.ts),
+ * DMs sent per automation (for DM -> paid conversion), automation names and recent payments.
+ */
+export async function revenueAnalyticsData(q: QueryFn, accountId: string | number, from: string, to: string) {
+  const p = [accountId, from, to]
+  const [rows, sent, autos, recent] = await Promise.all([
+    tolerant(
+      () => q(`SELECT amount_paise, automation_id::text AS automation_id, media_id, source_kind, currency, contact_id::text AS contact_id FROM revenue_events WHERE user_id=$1 AND ${inRange("paid_at")} LIMIT 20000`, p),
+      [] as any[],
+    ),
+    tolerant(
+      () => q(`SELECT automation_id::text AS id, COUNT(*)::int AS n FROM automation_runs WHERE user_id=$1 AND action_status='sent' AND automation_id IS NOT NULL AND ${inRange("created_at")} GROUP BY automation_id`, p),
+      [] as any[],
+    ),
+    tolerant(() => q(`SELECT id::text AS id, name, trigger_source, specific_media_id AS media_id FROM automations WHERE user_id=$1`, [accountId]), [] as any[]),
+    tolerant(
+      () =>
+        q(
+          `SELECT r.id::text AS id, r.amount_paise, r.currency, r.source_kind, r.method, r.paid_at, r.automation_id::text AS automation_id, c.name AS contact_name
+             FROM revenue_events r LEFT JOIN contacts c ON c.id = r.contact_id AND c.user_id = r.user_id
+            WHERE r.user_id=$1 AND ${inRange("r.paid_at")} ORDER BY r.paid_at DESC LIMIT 10`,
+          p,
+        ),
+      [] as any[],
+    ),
+  ])
+  return { rows, sent, autos, recent }
+}
