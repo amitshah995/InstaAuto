@@ -148,7 +148,10 @@ function RuleCard({ rule, onDelete, onEdit, index, isSpecific, mediaUrl, router,
   const [showRewind, setShowRewind] = useState(false)
   const canRewind = !!userId && rewindEligibility(rule as any).ok
   const [showLink, setShowLink] = useState(false)
-  const keywords = rule.trigger_value.split(",").map(k => k.trim()).filter(Boolean)
+  // "From an ad" rules store all_ads or ad ids (lib/ads/referral.ts); show them in words.
+  const keywords = rule.trigger_type === "ad"
+    ? (rule.trigger_value === "all_ads" ? ["From any ad"] : rule.trigger_value.split(",").map(k => `Ad ${k.trim()}`).filter(Boolean))
+    : rule.trigger_value.split(",").map(k => k.trim()).filter(Boolean)
   const isCard = !!rule.response_content?.card
   const cardCount = Array.isArray(rule.response_content?.cards) ? rule.response_content.cards.length : 0
   const isAgentRule = rule.response_content?.response_kind === "ai_agent"

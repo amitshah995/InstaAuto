@@ -9,6 +9,7 @@ import { buildQuickRepliesApi } from "@/lib/messaging/quick-replies"
 import { DM_WINDOW_MS, PRIVATE_REPLY_WINDOW_MS, recordFailedSend } from "@/lib/messaging/failed-sends"
 import { isNotThreadOwnerError } from "@/lib/handover/protocol"
 import { markSendRefused } from "@/lib/handover/store"
+import { getAdWindowUntil } from "@/lib/ads/store"
 
 /**
  * Shared DM sending for the webhook and the scheduled-message cron.
@@ -107,7 +108,12 @@ export async function enqueueJob(
   const supabase = await getSupabaseServerClient()
   const now = Date.now()
   const runAt = new Date(now + job.delaySeconds * 1000)
-  const expires = ctx.windowUntil ?? new Date(now + MESSAGING_WINDOW_MS)
+  let expires = ctx.windowUntil ?? new Date(now + MESSAGING_WINDOW_MS)
+  // A chat started from a Click-to-Direct ad may stay open up to 7 days (lib/ads/referral.ts). Null without migration 43.
+  if (!ctx.windowUntil) {
+    const adUntil = await getAdWindowUntil(ctx.userId, job.psid)
+    if (adUntil && adUntil > expires.getTime()) expires = new Date(adUntil)
+  }
   if (runAt.getTime() > expires.getTime()) return false // would land outside the window — don't queue
   const { error } = await supabase.from("scheduled_messages").insert({
     user_id: ctx.userId,

@@ -70,7 +70,7 @@ test("enqueue is idempotent per key; claim takes only due jobs once", { skip }, 
 test("thread owner, ad window and rewind columns exist after migrations", { skip }, async () => {
   const { db, q } = await boot()
   const cols = (await q(`SELECT column_name FROM information_schema.columns WHERE table_name='conversations'`)).map((r) => r.column_name)
-  for (const c of ["thread_owner", "thread_owner_source", "handoff_reason"]) assert.ok(cols.includes(c), c)
+  for (const c of ["thread_owner", "thread_owner_source", "handoff_reason", "ad_id", "ad_window_expires_at"]) assert.ok(cols.includes(c), c)
   const tables = (await q(`SELECT table_name FROM information_schema.tables WHERE table_schema='public'`)).map((r) => r.table_name)
   for (const t of ["outbound_queue", "outbound_buckets", "rewind_runs"]) assert.ok(tables.includes(t), t)
   // Only one running Rewind per automation.
