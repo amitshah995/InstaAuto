@@ -8,6 +8,8 @@ import { Button } from "@/components/ui/button"
 import { Loader2, Users, Search, Download, Mail, Phone, User, Tag, X } from "lucide-react"
 import { BroadcastPanel } from "@/components/contacts/broadcast-panel"
 import { allTags, cleanTag, cleanTags, matchesSegment, type Segment } from "@/lib/contacts/segments"
+import { useWorkspaceRole } from "@/hooks/use-workspace-role"
+import { MarkPaidButton } from "@/components/revenue/MarkPaidButton"
 
 interface Contact {
   id: string
@@ -24,6 +26,8 @@ type Quick = "all" | "email" | "phone" | "week"
 
 export default function ContactsPage() {
   const { userId, isLoading: isSessionLoading } = useInstagramSession()
+  // Agency roles: only owner/admin/editor can tag contacts (the API enforces it too).
+  const canWrite = useWorkspaceRole().can("contacts.write")
   const [contacts, setContacts] = useState<Contact[]>([])
   const [loading, setLoading] = useState(true)
   const [search, setSearch] = useState("")
@@ -178,7 +182,7 @@ export default function ContactsPage() {
         </div>
       )}
 
-      {selected.size > 0 && (
+      {selected.size > 0 && canWrite && (
         <div className="flex flex-wrap items-center gap-2 rounded-xl border border-primary/30 bg-primary/5 p-3">
           <span className="text-sm font-bold">{selected.size} selected</span>
           <Input
@@ -223,6 +227,7 @@ export default function ContactsPage() {
                     <th key={k} className="p-3 font-bold text-xs text-muted-foreground uppercase tracking-wider">{k}</th>
                   ))}
                   <th className="p-3 font-bold text-xs text-muted-foreground uppercase tracking-wider">Added</th>
+                  {canWrite && <th className="p-3 font-bold text-xs text-muted-foreground uppercase tracking-wider">Sale</th>}
                 </tr>
               </thead>
               <tbody>
@@ -248,9 +253,9 @@ export default function ContactsPage() {
                         {cleanTags(c.tags).map((t) => (
                           <span key={t} className="inline-flex items-center gap-1 rounded-full bg-primary/10 text-primary text-[11px] font-semibold px-2 py-0.5">
                             #{t}
-                            <button aria-label={`Remove ${t}`} onClick={() => patch([c.id], { removeTags: [t] })} disabled={busy}>
+                            {canWrite && <button aria-label={`Remove ${t}`} onClick={() => patch([c.id], { removeTags: [t] })} disabled={busy}>
                               <X className="w-3 h-3" />
-                            </button>
+                            </button>}
                           </span>
                         ))}
                       </div>
@@ -259,6 +264,7 @@ export default function ContactsPage() {
                       <td key={k} className="p-3 text-muted-foreground">{c.custom_fields?.[k] ?? "—"}</td>
                     ))}
                     <td className="p-3 text-muted-foreground text-xs">{new Date(c.created_at).toLocaleDateString()}</td>
+                    {canWrite && <td className="p-3"><MarkPaidButton contactId={c.id} name={c.name} /></td>}
                   </tr>
                 ))}
               </tbody>

@@ -9,10 +9,12 @@ import { CreateRuleForm } from "@/components/dashboard/CreateRuleForm"
 import { MessageCircle, Send, Sparkles, Zap, Plus, Loader2, X, RefreshCw, Eye, Flame, Inbox, Heart, MessageSquare, Radio, LayoutTemplate, ArrowRight } from "lucide-react"
 import { AutomationTransfer } from "@/components/dashboard/AutomationTransfer"
 import { IceBreakersManager } from "@/components/dashboard/IceBreakersManager"
+import { QueueStatusCard } from "@/components/dashboard/QueueStatusCard"
 import type { Automation } from "@/lib/types"
 import { AUTOMATION_TEMPLATES, TEMPLATE_GOALS, type AutomationTemplate } from "@/lib/automation-templates"
 import { BRAND_NAME } from "@/lib/site"
 import { CelraLogo } from "@/components/ui/celra-logo"
+import { useWorkspaceRole } from "@/hooks/use-workspace-role"
 
 const TRIGGER_SOURCE_LABEL: Record<string, string> = { comment: "Comments", dm: "DMs", story: "Stories", live: "Live" }
 const TEMPLATE_BADGE_STYLE: Record<string, string> = {
@@ -23,6 +25,8 @@ const TEMPLATE_BADGE_STYLE: Record<string, string> = {
 export default function AutomationsPage() {
     const { userId, username, isLoading: isSessionLoading } = useInstagramSession()
     const router = useRouter()
+    // Agency roles: viewers and inbox agents can look at automations but not create or import them.
+    const canWrite = useWorkspaceRole().can("automations.write")
     const [automations, setAutomations] = useState<Automation[]>([])
     const [isLoading, setIsLoading] = useState(true)
     const [activeTab, setActiveTab] = useState<'comment' | 'dm' | 'story' | 'live'>('comment')
@@ -197,7 +201,7 @@ export default function AutomationsPage() {
                             Manage instant keyword triggers, auto-replies, and DM funnels.
                         </p>
                     </div>
-                    <div className="flex flex-wrap items-center gap-2">
+                    <div className={canWrite ? "flex flex-wrap items-center gap-2" : "hidden"}>
                         <AutomationTransfer userId={userId} automations={automations} onImported={fetchAutomations} />
                         <button
                             onClick={() => setShowTemplates(true)}
@@ -246,7 +250,7 @@ export default function AutomationsPage() {
                 </div>
 
                 {/* Create Form (Collapsible) */}
-                {showCreateForm && (
+                {showCreateForm && canWrite && (
                     <div className="rounded-2xl border border-border bg-card/40 p-4 md:p-6 animate-in fade-in slide-in-from-top-2 duration-300 shadow-sm">
                         {selectedTemplate && (
                             <div className="mb-4 p-3 rounded-xl bg-primary/5 border border-primary/20 flex items-center justify-between gap-2">
@@ -372,6 +376,9 @@ export default function AutomationsPage() {
                 )}
 
                 {/* Standard Automation List for Comments, DMs, and Stories */}
+
+                {/* Paced sending queue + chats handled by Meta AI (lib/outbound/*, lib/handover/*) */}
+                {userId && <QueueStatusCard userId={userId} />}
 
                 {/* Automation List */}
                 {isLoading ? (
