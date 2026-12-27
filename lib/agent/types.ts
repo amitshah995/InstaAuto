@@ -3,6 +3,7 @@
  * Who imports it: every file in lib/agent/*, the dashboard components and the API routes under app/api/ai-agent.
  */
 import type { ConsentState } from "./consent.ts"
+import type { GoalConfig } from "./goals.ts"
 
 export const MAX_AGENT_TURNS = 12
 export const HISTORY_WINDOW = 6
@@ -29,6 +30,10 @@ export interface AgentContext {
   handoffRules: string
   /** Links the reply may contain (taken from the knowledge text). Everything else is stripped. */
   allowedUrls: string[]
+  /** Goal for this Reel (lib/agent/goals.ts). Absent = collect WhatsApp, as before. */
+  goal?: GoalConfig
+  /** Owner products / PDFs the goal tools may pick from (lib/agent/goal-tools.ts). Keys only come from here. */
+  salesOptions?: { products: { key: string; name: string; amountPaise: number }[]; documents: { key: string; title: string }[] }
 }
 
 export type AgentStatus = "active" | "ended" | "handoff"
@@ -45,6 +50,10 @@ export interface AgentState {
   emailOffered: boolean
   tokensUsed: number
   injectionCount: number
+  /** Goal tools (optional so older stored states parse unchanged). */
+  bookingLinkSent?: boolean
+  paymentLinksSent?: number
+  docsSent?: string[]
 }
 
 export interface HistoryItem { role: "user" | "assistant"; text: string }
@@ -55,3 +64,6 @@ export type Effect =
   | { type: "email_captured"; email: string; consented: boolean }
   | { type: "handoff"; reason: string }
   | { type: "end" }
+  /** Code-validated goal actions: the runtime sends these AFTER the reply (lib/messaging/blocks.ts, lib/agent/goals.ts). */
+  | { type: "send_block"; block: { type: "payment_link"; product_key: string } | { type: "document"; doc_key: string } }
+  | { type: "send_booking_link" }

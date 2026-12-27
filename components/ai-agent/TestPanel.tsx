@@ -3,8 +3,11 @@
 /**
  * "Test the agent": a rehearsal chat with a fake sender. POSTs to /api/ai-agent/test, which runs the real engine on your
  * knowledge but sends nothing to Instagram, stores no contact and dispatches no lead. Conversation state stays in this page.
+ * "Try a question": three sample questions picked from the Reel's FAQs / offer (lib/agent/gaps.ts, no model call); a ?q=
+ * link from the Knowledge tab pre-fills the box.
  */
-import { useState } from "react"
+import { useEffect, useState } from "react"
+import { suggestTestQuestions } from "@/lib/agent/gaps"
 import { Loader2, Send } from "lucide-react"
 import { ErrorNote, HEADING, apiJson, card, field, ghostBtn, primaryBtn, useApi } from "./shared"
 
@@ -21,9 +24,14 @@ export function TestPanel() {
   const [error, setError] = useState<string | null>(null)
   const knowledge: any[] = (status.data?.knowledge || []).filter((k: any) => k.active)
   const selected = mediaId || knowledge[0]?.mediaId || ""
+  const samples = suggestTestQuestions(knowledge.find((k) => k.mediaId === selected))
+  useEffect(() => {
+    const q = new URLSearchParams(window.location.search).get("q")
+    if (q) setText(q.slice(0, 300))
+  }, [])
 
-  const send = async () => {
-    const message = text.trim()
+  const send = async (preset?: string) => {
+    const message = (preset ?? text).trim()
     if (!message || busy) return
     setBusy(true); setError(null); setText("")
     const history = lines
@@ -61,6 +69,11 @@ export function TestPanel() {
           ))}
           {busy && <li className="text-sm text-muted-foreground"><Loader2 className="inline h-4 w-4 animate-spin" /> Thinking...</li>}
         </ul>
+        {samples.length > 0 && (
+          <div className="mt-3 flex flex-wrap gap-1.5" aria-label="Sample questions">
+            {samples.map((q) => <button key={q} type="button" disabled={busy} onClick={() => send(q)} className="rounded-full border border-border bg-card px-3 py-1 text-xs font-medium text-foreground hover:bg-secondary cursor-pointer disabled:opacity-50">{q}</button>)}
+          </div>
+        )}
         <ErrorNote message={error} />
         <form className="mt-3 flex gap-2" onSubmit={(e) => { e.preventDefault(); send() }}>
           <input className={field} value={text} onChange={(e) => setText(e.target.value)} placeholder="Type as the follower" maxLength={1000} aria-label="Message" />

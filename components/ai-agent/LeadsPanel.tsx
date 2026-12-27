@@ -10,7 +10,7 @@ import { ErrorNote, StatusPill, card, ghostBtn, useApi } from "./shared"
 
 const FILTERS = [
   { id: "", label: "All" }, { id: "wa_lead", label: "WhatsApp" }, { id: "email_lead", label: "Email" },
-  { id: "engaged", label: "Engaged" }, { id: "handoff", label: "Handoff" }, { id: "new", label: "New" },
+  { id: "customer", label: "Paid" }, { id: "engaged", label: "Engaged" }, { id: "handoff", label: "Handoff" }, { id: "new", label: "New" },
 ]
 
 export function LeadsPanel() {

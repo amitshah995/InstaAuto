@@ -20,6 +20,7 @@ import type { CommentScope } from "@/lib/automations/comment-scope"
 import { CardCarouselEditor, cardDraftToContent, newCardDraft, type CardDraft } from "@/components/dashboard/CardCarouselEditor"
 import { QuickRepliesField, quickRepliesToContent, type QuickReplyDraft } from "@/components/dashboard/QuickRepliesField"
 import { PublicReplyField, defaultPublicReplyDraft, publicReplyToContent } from "@/components/dashboard/PublicReplyField"
+import { DmBlocksField, blocksToSteps, type BlockDraft } from "@/components/blocks/DmBlocksField"
 
 interface CreateRuleFormProps {
   userId: string
@@ -60,6 +61,8 @@ export function CreateRuleForm({ userId, username, triggerSource, onSuccess, tem
   // One card or a carousel (up to 10): see components/dashboard/CardCarouselEditor.tsx
   const [cards, setCards] = useState<CardDraft[]>(() => [newCardDraft()])
   const [textChips, setTextChips] = useState<QuickReplyDraft[]>([])
+  // Payment link / Document blocks sent after the message (components/blocks/DmBlocksField.tsx).
+  const [blocks, setBlocks] = useState<BlockDraft[]>([])
   const [steps, setSteps] = useState<{ id: string; text: string; delay_seconds: number; chips?: QuickReplyDraft[] }[]>(
     d?.steps?.length ? d.steps.map((s, i) => ({ id: String(i + 1), ...s })) : [{ id: "1", text: "", delay_seconds: 0 }],
   )
@@ -240,10 +243,13 @@ export function CreateRuleForm({ userId, username, triggerSource, onSuccess, tem
           const chips = quickRepliesToContent(s.chips ?? [], true)
           return { type: "text", text: s.text.trim(), delay_seconds: idx === 0 ? 0 : s.delay_seconds || 0, ...(chips.length ? { quick_replies: chips } : {}) }
         })
+        .concat(blocksToSteps(blocks) as any[])
     } else if (type === "text") {
       content.message = messageText
       const chips = quickRepliesToContent(textChips, true)
       if (chips.length) content.quick_replies = chips
+      // With blocks the reply becomes a short sequence: the message first, then each block.
+      if (blocksToSteps(blocks).length) content.steps = [{ type: "text", text: messageText, delay_seconds: 0, ...(chips.length ? { quick_replies: chips } : {}) }, ...blocksToSteps(blocks)]
     } else {
       // One card keeps the exact old shape (`card`). Several cards are saved as `cards` (the API also mirrors the first
       // into `card` so older readers still work).
@@ -816,6 +822,7 @@ export function CreateRuleForm({ userId, username, triggerSource, onSuccess, tem
           >
             <Plus className="w-3.5 h-3.5 mr-1" /> Add another message
           </Button>
+          <DmBlocksField value={blocks} onChange={setBlocks} />
         </div>
       ) : type === "text" ? (
         <div className="space-y-2">
@@ -827,6 +834,7 @@ export function CreateRuleForm({ userId, username, triggerSource, onSuccess, tem
           />
           <p className="text-[10px] text-muted-foreground text-right">{messageText.length}/1000</p>
           <QuickRepliesField value={textChips} onChange={setTextChips} />
+          <DmBlocksField value={blocks} onChange={setBlocks} />
         </div>
       ) : (
         <CardCarouselEditor cards={cards} onChange={setCards} />

@@ -143,3 +143,16 @@ Run `migrations/31-ai-sales-agent.sql` (idempotent) after migrations 13 and 28, 
 - Meta Conversions API and ads audiences: deliberately not built, because of the health-data policy risk.
 - Redacting the phone in the webhook delivery log after success.
 - Per-Reel tone, multiple Reels per conversation, media other than Reels from the picker.
+
+## Growth features (feat/growth-b)
+
+- **Goals** (Setup > step 3): collect WhatsApp (default), collect email, book appointment (booking page from settings only),
+  sell a product (Razorpay payment button). Success is detected in code (lib/agent/goals.ts); Overview shows conversion.
+- **Goal tools** (lib/agent/goal-tools.ts): `send_payment_link(product_key)`, `send_document(doc_key)`, `send_booking_link()`.
+  Offered only when they apply; keys must be the owner's; capped per conversation; sent by the runtime after the reply.
+- **One follow-up**: scheduled after an agent reply (default 3 h); sent by `GET /api/cron/agent-followups`
+  (`Authorization: Bearer <CRON_SECRET>`, batch 25) only inside the 24 h window, once, never after handoff/takeover/opt-out.
+  Point the same pinger that calls `/api/cron/process-scheduled` at it every 5 to 15 minutes.
+- **Unanswered questions** (Knowledge tab): gaps stored PII-scrubbed, grouped per Reel; "Add answer" creates an FAQ and re-indexes.
+- **Payment links / Documents**: Settings > Products & payments and Settings > Documents. `PAYMENT_LINKS_ENABLED=1` and
+  `TOKEN_ENCRYPTION_KEY` are required for payments. Migrations 50-53.

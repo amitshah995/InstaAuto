@@ -37,6 +37,8 @@ import { isValidAdFilter, normalizeAdFilter } from "@/lib/ads/referral"
 // Trigger types the canvas keeps as they are when saving (the trigger node's `extra`). Anything else saves as keyword, as before
 // (postback / quick reply payloads are case-sensitive and the API lowercases values, so they are deliberately not kept).
 const KEPT_TRIGGER_TYPES = new Set(["keyword", "reply_all", "wildcard", "ref", "ad", "mention", "reaction", "reply"])
+import { BlockKeySelect } from "@/components/blocks/DmBlocksField"
+import { BLOCK_NODE_META, isBlockNodeType } from "@/lib/flows/block-nodes"
 
 interface Node {
   id: string
@@ -52,7 +54,7 @@ interface Node {
    * Which kind of action node this is. Needed because the label (title) is editable, so it cannot be used to tell nodes
    * apart. Older saved flows have none and fall back to the original titles.
    */
-  actionKind?: "tag" | "remove_tag" | "set_variable" | "ai"
+  actionKind?: "tag" | "remove_tag" | "set_variable" | "ai" | "payment_link" | "document"
   varValue?: string // set_variable nodes only — the value to save (may use {{last_reply}} or {{other_variable}})
   /** Condition nodes only. true (default, and for every flow saved before) = pause and wait for the person's next message. false = decide right away. */
   waitForReply?: boolean
@@ -75,7 +77,7 @@ interface Connection {
 // shows the same shape it was saved in (not the single-message fallback).
 // Graph node types that continue to a single `next` node.
 function hasNext(type: string) {
-  return type === "message" || type === "tag" || type === "ai" || type === "remove_tag" || type === "set_variable"
+  return type === "message" || type === "tag" || type === "ai" || type === "remove_tag" || type === "set_variable" || isBlockNodeType(type)
 }
 
 function deserializeFlow(flow: { startNodeId: string; nodes: Record<string, any> }, trigger: Node): { nodes: Node[]; connections: Connection[] } {
@@ -119,12 +121,12 @@ function deserializeFlow(flow: { startNodeId: string; nodes: Record<string, any>
         type: gNode.type === "condition" ? "condition" : hasNext(gNode.type) && gNode.type !== "message" ? "action" : "message",
         x: 360 + depth * COL_WIDTH,
         y: 60 + i * ROW_HEIGHT,
-        title: gNode.type === "condition" ? "Condition" : gNode.type === "tag" ? "Assign Tag" : gNode.type === "remove_tag" ? "Remove Tag" : gNode.type === "set_variable" ? "Set Variable" : gNode.type === "ai" ? "AI Reply" : "Message",
-        extra: gNode.type === "tag" ? "SaaS CRM Tag" : gNode.type === "remove_tag" ? "Removes a CRM tag" : gNode.type === "set_variable" ? "Saves a value on the contact" : gNode.type === "ai" ? "AI writes the reply" : undefined,
-        actionKind: gNode.type === "tag" || gNode.type === "remove_tag" || gNode.type === "set_variable" || gNode.type === "ai" ? gNode.type : undefined,
+        title: isBlockNodeType(gNode.type) ? BLOCK_NODE_META[gNode.type as "payment_link" | "document"].title : gNode.type === "condition" ? "Condition" : gNode.type === "tag" ? "Assign Tag" : gNode.type === "remove_tag" ? "Remove Tag" : gNode.type === "set_variable" ? "Set Variable" : gNode.type === "ai" ? "AI Reply" : "Message",
+        extra: isBlockNodeType(gNode.type) ? BLOCK_NODE_META[gNode.type as "payment_link" | "document"].extra : gNode.type === "tag" ? "SaaS CRM Tag" : gNode.type === "remove_tag" ? "Removes a CRM tag" : gNode.type === "set_variable" ? "Saves a value on the contact" : gNode.type === "ai" ? "AI writes the reply" : undefined,
+        actionKind: gNode.type === "tag" || gNode.type === "remove_tag" || gNode.type === "set_variable" || gNode.type === "ai" || isBlockNodeType(gNode.type) ? gNode.type : undefined,
         varValue: gNode.type === "set_variable" ? String(gNode.value ?? "") : undefined,
         waitForReply: gNode.type === "condition" ? gNode.wait_for_reply !== false : undefined,
-        content: gNode.type === "message" ? gNode.text || "" : gNode.type === "tag" || gNode.type === "remove_tag" ? gNode.tag || "" : gNode.type === "set_variable" ? gNode.name || "" : gNode.type === "ai" ? gNode.instruction || "" : "",
+        content: gNode.type === "payment_link" ? gNode.product_key || "" : gNode.type === "document" ? gNode.doc_key || "" : gNode.type === "message" ? gNode.text || "" : gNode.type === "tag" || gNode.type === "remove_tag" ? gNode.tag || "" : gNode.type === "set_variable" ? gNode.name || "" : gNode.type === "ai" ? gNode.instruction || "" : "",
         delaySeconds: gNode.type === "message" ? gNode.delay_seconds || 0 : undefined,
         quickReplies: gNode.type === "message" ? quickRepliesFromContent(gNode.quick_replies) : undefined,
       })
@@ -174,6 +176,10 @@ function isRemoveTagNode(n: Node) {
 function isSetVariableNode(n: Node) {
   return n.type === "action" && n.actionKind === "set_variable"
 }
+// Payment link / Document nodes: content holds the product key / document key (chosen from the owner's own list).
+function isBlockNode(n: Node) {
+  return n.type === "action" && (n.actionKind === "payment_link" || n.actionKind === "document")
+}
 
 // Turns canvas nodes + connections into the graph shape the webhook
 // interpreter understands. Delay and Action nodes aren't stored as graph
@@ -195,7 +201,7 @@ function buildGraph(nodes: Node[], connections: Connection[], triggerId: string,
       const deeper = resolveNext(target.id, visited)
       return { nextId: deeper.nextId, delay: d + deeper.delay }
     }
-    if (target.type === "action" && !isTagNode(target) && !isAiNode(target) && !isRemoveTagNode(target) && !isSetVariableNode(target)) {
+    if (target.type === "action" && !isTagNode(target) && !isAiNode(target) && !isRemoveTagNode(target) && !isSetVariableNode(target) && !isBlockNode(target)) {
       return resolveNext(target.id, visited)
     }
     return { nextId: target.id, delay: 0 }
@@ -214,6 +220,9 @@ function buildGraph(nodes: Node[], connections: Connection[], triggerId: string,
           : {}),
         next: nextId,
       }
+    } else if (node.type === "action" && isBlockNode(node)) {
+      const { nextId } = resolveNext(node.id)
+      graphNodes[node.id] = node.actionKind === "payment_link" ? { type: "payment_link", product_key: node.content, next: nextId } : { type: "document", doc_key: node.content, next: nextId }
     } else if (node.type === "action" && isAiNode(node)) {
       const { nextId } = resolveNext(node.id)
       graphNodes[node.id] = { type: "ai", instruction: node.content, next: nextId }
@@ -552,8 +561,8 @@ function FlowBuilderContent() {
   }
 
   // Add new Node
-  const addNewNode = (kind: "message" | "delay" | "action" | "condition" | "ai" | "remove_tag" | "set_variable") => {
-    const type = kind === "ai" || kind === "remove_tag" || kind === "set_variable" ? "action" : kind
+  const addNewNode = (kind: "message" | "delay" | "action" | "condition" | "ai" | "remove_tag" | "set_variable" | "payment_link" | "document") => {
+    const type = kind === "ai" || kind === "remove_tag" || kind === "set_variable" || kind === "payment_link" || kind === "document" ? "action" : kind
     const id = `n_${Date.now()}`
     let title = ""
     let content = ""
@@ -583,6 +592,10 @@ function FlowBuilderContent() {
       title = "Set Variable"
       content = "plan"
       extra = "Saves a value on the contact"
+    } else if (kind === "payment_link" || kind === "document") {
+      title = BLOCK_NODE_META[kind].title
+      content = ""
+      extra = BLOCK_NODE_META[kind].extra
     } else {
       title = "Assign Tag"
       content = "Warm Lead"
@@ -598,7 +611,7 @@ function FlowBuilderContent() {
       content,
       extra,
       delaySeconds: type === "message" ? 0 : undefined,
-      actionKind: kind === "ai" ? "ai" : kind === "remove_tag" ? "remove_tag" : kind === "set_variable" ? "set_variable" : type === "action" ? "tag" : undefined,
+      actionKind: kind === "ai" ? "ai" : kind === "remove_tag" ? "remove_tag" : kind === "set_variable" ? "set_variable" : kind === "payment_link" || kind === "document" ? kind : type === "action" ? "tag" : undefined,
       varValue: kind === "set_variable" ? "{{last_reply}}" : undefined,
       waitForReply: type === "condition" ? true : undefined,
     }
@@ -886,6 +899,17 @@ function FlowBuilderContent() {
               >
                 <Plus className="w-3.5 h-3.5" /> Remove tag
               </Button>
+              {(["payment_link", "document"] as const).map((k) => (
+                <Button
+                  key={k}
+                  onClick={() => addNewNode(k)}
+                  size="sm"
+                  variant="outline"
+                  className="h-9 rounded-xl text-xs font-bold hover:bg-primary/90 hover:text-primary-foreground hover:border-brand border-brand/25 text-brand transition-all duration-300 cursor-pointer flex items-center gap-1.5 bg-brand/5"
+                >
+                  <Plus className="w-3.5 h-3.5" /> {BLOCK_NODE_META[k].button}
+                </Button>
+              ))}
               <Button
                 onClick={() => { setLinkMode(!linkMode); setLinkFromId(null) }}
                 size="sm"
@@ -1087,8 +1111,16 @@ function FlowBuilderContent() {
                   </div>
                 )}
 
+                {/* Product / PDF picker — Payment link and Document nodes only */}
+                {isBlockNode(selectedNode) && (
+                  <div className="space-y-1.5">
+                    <label className="text-[10px] font-black text-muted-foreground uppercase tracking-widest block">{BLOCK_NODE_META[selectedNode.actionKind as "payment_link" | "document"].pickLabel}</label>
+                    <BlockKeySelect kind={selectedNode.actionKind as "payment_link" | "document"} value={selectedNode.content} onChange={(k) => updateSelectedNode("content", k)} />
+                  </div>
+                )}
+
                 {/* Node Content text area — not shown for condition nodes, which have no message of their own */}
-                {selectedNode.type !== "condition" && (
+                {selectedNode.type !== "condition" && !isBlockNode(selectedNode) && (
                   <div className="space-y-1.5">
                     <label className="text-[10px] font-black text-muted-foreground uppercase tracking-widest block">
                       {selectedNode.type === "trigger" && selectedNode.extra === "ad" ? "Ad IDs (leave empty for all ads)" : selectedNode.type === "trigger" ? "Trigger Word / Keywords" : selectedNode.type === "delay" ? "Delay Time (seconds)" : isAiNode(selectedNode) ? "What should the AI do? (instruction)" : isSetVariableNode(selectedNode) ? "Variable name" : isRemoveTagNode(selectedNode) ? "Tag to remove" : isTagNode(selectedNode) ? "Tag to add" : "Message (use {{name}} to insert a saved value)"}

@@ -6,8 +6,9 @@
  * Why a pure function: the score is a business rule the owner edits (numbers in Settings), so it must be predictable.
  * Rules: score never goes down; a captured lead is never demoted by a handoff; handoff keeps the score it had.
  */
-export type LeadStatus = "new" | "engaged" | "email_lead" | "wa_lead" | "handoff"
-export const LEAD_STATUSES: LeadStatus[] = ["new", "engaged", "email_lead", "wa_lead", "handoff"]
+// "customer" is set only by a verified Razorpay payment_link.paid webhook (lib/payments/service.ts), never by the agent.
+export type LeadStatus = "new" | "engaged" | "email_lead" | "wa_lead" | "handoff" | "customer"
+export const LEAD_STATUSES: LeadStatus[] = ["new", "engaged", "email_lead", "wa_lead", "handoff", "customer"]
 
 export interface ScoreConfig { wa_lead: number; email_lead: number; engaged: number }
 /** Editable defaults. Owners override them per account in Settings. */
@@ -32,6 +33,7 @@ export function isLeadStatus(v: unknown): v is LeadStatus {
 
 export function applyLeadEvent(cur: LeadSnapshot, ev: LeadEvent, cfg: ScoreConfig = DEFAULT_SCORES): LeadSnapshot {
   const score = Number.isFinite(cur.score) ? cur.score : 0
+  if (cur.status === "customer") return { status: "customer", score } // a paying customer is never demoted
   switch (ev) {
     case "wa_captured":
       return { status: "wa_lead", score: Math.max(score, cfg.wa_lead) }

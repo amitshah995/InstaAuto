@@ -84,7 +84,7 @@ test("static: every mutating dashboard route calls requireRole (or is a document
   // Exceptions: external webhooks/crons/hooks (own secrets), public tools/audit funnel, session/login flows,
   // team join/switch (any signed-in person), Celra's own lead form, the MCP endpoint (token auth + scopes),
   // kb/search (read-only), and the api-tokens / team routes (their own role checks, asserted separately).
-  const EXEMPT = [/\/cron\//, /\/hooks\//, /instagram\/(webhook|callback|deauthorize|delete-data|logout)/, /billing\/webhook/, /\/tools\//, /\/audit\//, /team\/(join|switch)/, /api\/leads\//, /api\/mcp\//, /kb\/search/, /links\/report/]
+  const EXEMPT = [/\/cron\//, /\/hooks\//, /instagram\/(webhook|callback|deauthorize|delete-data|logout)/, /billing\/webhook/, /payments\/webhook\//, /\/tools\//, /\/audit\//, /team\/(join|switch)/, /api\/leads\//, /api\/mcp\//, /kb\/search/, /links\/report/]
   const missing: string[] = []
   for (const f of list("app/api")) {
     if (EXEMPT.some((r) => r.test(f))) continue
