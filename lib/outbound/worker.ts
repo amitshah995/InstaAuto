@@ -108,6 +108,16 @@ async function saveToInbox(job: Job, user: any, texts: Array<{ text: string; mes
   }
 }
 
+/** conversations.human_handled for this person. Fails open (false) when the row or column is missing. */
+async function humanHandling(userId: number, psid: string): Promise<boolean> {
+  try {
+    const [c] = await rawQuery<{ human_handled: boolean | null }>(`SELECT human_handled FROM conversations WHERE user_id=$1 AND recipient_id=$2 LIMIT 1`, [userId, psid])
+    return c?.human_handled === true
+  } catch {
+    return false
+  }
+}
+
 async function releaseClaims(job: Job) {
   const keys = job.payload?.after?.releaseOnFail ?? []
   if (keys.length === 0) return
@@ -164,6 +174,14 @@ async function processOne(job: Job, users: Map<number, any>, s: OutboundSummary)
   }
   if (job.psid && (await threadBlocked(job.user_id, job.psid))) {
     await finish(job, "cancelled", "Meta AI is handling this chat")
+    await releaseClaims(job)
+    s.cancelled++
+    return
+  }
+  // Human handoff (Inbox "I'll take it"): the webhook checked it before queuing a DM reply, but a person may take over
+  // while the job waits. Same scope as the webhook: DM / postback replies only (comment replies never checked it).
+  if (job.psid && (job.payload?.log?.eventType === "dm" || job.payload?.log?.eventType === "postback") && (await humanHandling(job.user_id, job.psid))) {
+    await finish(job, "cancelled", "A person on your team is handling this chat")
     await releaseClaims(job)
     s.cancelled++
     return

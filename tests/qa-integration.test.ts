@@ -71,3 +71,12 @@ test("queue + blocks: a skipped Payment link step never makes the worker resend 
   const w = fs.readFileSync("lib/outbound/worker.ts", "utf8")
   assert.match(w, /remainingContent\(p\.content, outcome\.resumeAt\)/)
 })
+
+test("queue + human handoff: a queued DM reply is cancelled if a teammate took the chat while it waited", () => {
+  const w = fs.readFileSync("lib/outbound/worker.ts", "utf8")
+  const body = w.slice(w.indexOf("async function processOne"))
+  const check = body.indexOf("humanHandling(job.user_id, job.psid)")
+  assert.ok(check > 0, "worker re-checks human_handled")
+  assert.ok(check < body.indexOf("sendSteps("), "before sending")
+  assert.match(w, /SELECT human_handled FROM conversations WHERE user_id=\$1 AND recipient_id=\$2/)
+})
