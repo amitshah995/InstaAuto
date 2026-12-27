@@ -2,6 +2,7 @@ import { type NextRequest, NextResponse } from "next/server"
 import { getSessionUserId } from "@/lib/auth"
 import { MAX_IMAGE_BYTES, sniffImage, uploadToStorage } from "@/lib/shop/media"
 import { STORAGE_MESSAGES, type StorageErrorCode } from "@/lib/shop/storage-errors"
+import { requireRole } from "@/lib/roles/require-role"
 
 // One already-compressed image per request (the browser shrinks it first, banner <= ~800KB), so it
 // stays far below Vercel's 4.5MB body limit. We keep the upload on the server (instead of a signed
@@ -21,6 +22,8 @@ const err = (code: StorageErrorCode, status: number, message?: string) =>
   NextResponse.json({ error: message ?? STORAGE_MESSAGES[code], code }, { status })
 
 export async function POST(request: NextRequest) {
+  const role = await requireRole(request, "content.write") // agency roles (lib/roles/matrix.ts)
+  if (!role.ok) return role.res
   const userId = getSessionUserId(request)
   if (!userId) return err("not_signed_in", 401)
   if (limited(userId)) return NextResponse.json({ error: "Too many uploads, try again in a few minutes", code: "rate_limited" }, { status: 429 })

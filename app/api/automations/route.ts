@@ -4,6 +4,18 @@ import { getSupabaseServerClient } from "@/lib/supabase-server"
 import { authorizeUser, isEnforced } from "@/lib/auth"
 import { sanitizeResponseContent } from "@/lib/automations/sanitize"
 import { isValidRefCode, normalizeRefCode } from "@/lib/automations/referral"
+import { requireRole } from "@/lib/roles/require-role"
+import { isValidAdFilter } from "@/lib/ads/referral"
+
+/**
+ * Checks a "From an ad" rule (lib/ads/referral.ts) before it is saved. Called by POST and PUT. Click-to-Direct ads open a
+ * DM, so the source must be "dm"; the value is "all_ads" or a comma list of numeric ad ids.
+ */
+function validateAdRule(source: string, value: string): string | null {
+  if (source !== "dm") return "Ad triggers only work for DMs"
+  if (!isValidAdFilter(value)) return "Use ad IDs (numbers) separated by commas, or leave it empty for all ads"
+  return null
+}
 
 /**
  * Checks a "ref" rule before it is saved. Called by POST and PUT below. Ref rules answer ig.me links, which only open DMs,
@@ -46,6 +58,8 @@ export async function GET(request: NextRequest) {
 }
 
 export async function POST(request: NextRequest) {
+  const role = await requireRole(request, "automations.write") // agency roles (lib/roles/matrix.ts)
+  if (!role.ok) return role.res
   try {
     const { userId: claimedUserId, name, trigger_source, trigger_type, trigger_value, content, specific_media_id } = await request.json()
 
@@ -68,6 +82,10 @@ export async function POST(request: NextRequest) {
     if (trigger_type === "ref") {
       const refError = await validateRefRule(supabase, userId, trigger_source, trigger_value, null)
       if (refError) return NextResponse.json({ error: refError }, { status: 400 })
+    }
+    if (trigger_type === "ad") {
+      const adError = validateAdRule(trigger_source, trigger_value)
+      if (adError) return NextResponse.json({ error: adError }, { status: 400 })
     }
 
     // STABLE FIX: Always save to the Login ID
@@ -101,6 +119,8 @@ export async function POST(request: NextRequest) {
 }
 
 export async function DELETE(request: NextRequest) {
+  const role = await requireRole(request, "automations.write") // agency roles (lib/roles/matrix.ts)
+  if (!role.ok) return role.res
   try {
     const id = request.nextUrl.searchParams.get("id")
     if (!id) return NextResponse.json({ error: "Missing id" }, { status: 400 })
@@ -118,6 +138,8 @@ export async function DELETE(request: NextRequest) {
 }
 
 export async function PUT(request: NextRequest) {
+  const role = await requireRole(request, "automations.write") // agency roles (lib/roles/matrix.ts)
+  if (!role.ok) return role.res
   try {
     const { id, userId: claimedUserId, name, trigger_source, trigger_type, trigger_value, content, specific_media_id } = await request.json()
 
@@ -145,6 +167,10 @@ export async function PUT(request: NextRequest) {
     if (trigger_type === "ref") {
       const refError = await validateRefRule(supabase, ownerId, trigger_source || "dm", trigger_value, id)
       if (refError) return NextResponse.json({ error: refError }, { status: 400 })
+    }
+    if (trigger_type === "ad") {
+      const adError = validateAdRule(trigger_source || "dm", trigger_value)
+      if (adError) return NextResponse.json({ error: adError }, { status: 400 })
     }
 
     const updateData: any = {

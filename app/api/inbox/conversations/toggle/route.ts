@@ -1,6 +1,7 @@
 import { type NextRequest, NextResponse } from "next/server"
 import { getSupabaseServerClient } from "@/lib/supabase-server"
 import { getSessionUserId } from "@/lib/auth"
+import { requireRole } from "@/lib/roles/require-role"
 
 export async function GET(request: NextRequest) {
     try {
@@ -27,6 +28,8 @@ export async function GET(request: NextRequest) {
 }
 
 export async function POST(request: NextRequest) {
+  const role = await requireRole(request, "inbox.reply") // agency roles (lib/roles/matrix.ts)
+  if (!role.ok) return role.res
     try {
         const userId = getSessionUserId(request)
         if (!userId) return NextResponse.json({ error: "Not authenticated" }, { status: 401 })

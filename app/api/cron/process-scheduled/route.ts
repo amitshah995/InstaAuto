@@ -4,6 +4,7 @@ import { processDueMessages } from "@/lib/messaging/scheduler"
 import { retryFailedSends } from "@/lib/messaging/retry-failed"
 import { processDueDeliveries } from "@/lib/webhooks/events"
 import { runRetention } from "@/lib/maintenance"
+import { processOutbound } from "@/lib/outbound/worker"
 
 export const maxDuration = 60
 
@@ -22,8 +23,10 @@ export async function GET(request: NextRequest) {
     const retries = await retryFailedSends().catch((e) => ({ error: String(e?.message || e) }))
     const webhooks = await processDueDeliveries().catch((e) => ({ error: String(e?.message || e) }))
     const retention = await runRetention().catch((e) => ({ error: String(e?.message || e) }))
+    // Paced outbound queue (Growth A): a small batch here so an existing every-minute pinger also drains it.
+    const outbound = await processOutbound({ maxJobs: 40, budgetMs: 15_000 }).catch((e) => ({ error: String(e?.message || e) }))
     // Spread keeps the old top-level shape (claimed/sent/failed/expired) for existing callers.
-    return NextResponse.json({ ...messages, retries, webhooks, retention })
+    return NextResponse.json({ ...messages, retries, webhooks, retention, outbound })
   } catch (e: any) {
     console.error("[scheduler] run failed:", e)
     return NextResponse.json({ error: "Scheduler failed" }, { status: 500 })

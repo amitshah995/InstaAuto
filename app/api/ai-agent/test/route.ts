@@ -10,8 +10,11 @@ import { agentUser, failure } from "@/lib/agent/api"
 import { runSimulation } from "@/lib/agent/runtime"
 import { agentEnabled, parseState } from "@/lib/agent/engine"
 import { cleanUntrusted } from "@/lib/agent/injection"
+import { requireRole } from "@/lib/roles/require-role"
 
 export async function POST(request: NextRequest) {
+  const role = await requireRole(request, "ai_agent.write") // agency roles (lib/roles/matrix.ts)
+  if (!role.ok) return role.res
   const body = await request.json().catch(() => ({}))
   const u = agentUser(request, body?.userId)
   if (!u.ok) return u.res
@@ -37,8 +40,12 @@ export async function POST(request: NextRequest) {
         e.type === "phone_captured" ? { type: e.type, consented: e.consented, note: e.consented ? "Would be saved and sent to AiSend" : "Would be saved as unverified and NOT sent" }
         : e.type === "email_captured" ? { type: e.type, consented: e.consented, note: e.consented ? "Would be saved and sent to AiSend" : "Would be saved, not sent (no consent)" }
         : e.type === "handoff" ? { type: e.type, note: `Would hand over to a human (${e.reason})` }
+        : e.type === "send_block" ? { type: e.type, note: e.block.type === "payment_link" ? `Would send a payment button for "${e.block.product_key}"` : `Would send the PDF "${e.block.doc_key}"` }
+        : e.type === "send_booking_link" ? { type: e.type, note: "Would send your booking page" }
         : { type: e.type, note: "Conversation would end" }),
       injectionSuspected: t.injectionSuspected,
+      // Which knowledge was used for this reply (titles only, no text).
+      retrieval: t.retrieval ?? null,
     })
   } catch (e) {
     return failure("test", e)

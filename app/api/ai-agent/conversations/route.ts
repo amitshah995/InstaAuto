@@ -9,6 +9,7 @@ import { NextResponse, type NextRequest } from "next/server"
 import { rawQuery } from "@/lib/supabase-server"
 import { agentUser, failure } from "@/lib/agent/api"
 import { createAgentStore } from "@/lib/agent/store"
+import { requireRole } from "@/lib/roles/require-role"
 
 export async function GET(request: NextRequest) {
   const u = agentUser(request)
@@ -30,6 +31,8 @@ export async function GET(request: NextRequest) {
 }
 
 export async function POST(request: NextRequest) {
+  const role = await requireRole(request, "inbox.reply") // agency roles (lib/roles/matrix.ts)
+  if (!role.ok) return role.res
   const body = await request.json().catch(() => ({}))
   const u = agentUser(request, body?.userId)
   if (!u.ok) return u.res
