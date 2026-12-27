@@ -1,13 +1,14 @@
 "use client"
 
 /**
- * Overview tab: on/off switch, today's numbers, score distribution and the last 10 leads.
+ * Overview tab: on/off switch, today's numbers, goal conversion (started -> goal reached), score distribution and the last 10 leads.
  * Data: GET /api/ai-agent/overview (aggregation in lib/agent/overview.ts). Rendered by app/dashboard/ai-agent/page.tsx.
  */
 import Link from "next/link"
 import { toast } from "sonner"
 import { Switch } from "@/components/ui/switch"
 import { ErrorNote, HEADING, StatusPill, apiJson, card, primaryBtn, useApi } from "./shared"
+import { GOAL_LABEL, isGoal } from "@/lib/agent/goals"
 
 export function OverviewPanel() {
   const { data, error, loading, reload } = useApi<any>("/api/ai-agent/overview")
@@ -52,6 +53,21 @@ export function OverviewPanel() {
           </div>
         ))}
       </div>
+
+      {Array.isArray(data.goals) && data.goals.length > 0 && (
+        <div className={card}>
+          <h2 className={`${HEADING} text-base font-semibold text-foreground`}>Goal conversion</h2>
+          <p className="text-xs text-muted-foreground">Conversations started, and how many reached the goal. A booking can only be counted as &quot;link sent&quot;; a sale counts once Razorpay confirms the payment.</p>
+          <ul className="mt-3 space-y-2">
+            {data.goals.map((g: any) => (
+              <li key={g.goal} className="flex flex-wrap items-center justify-between gap-2 text-sm">
+                <span className="text-foreground">{isGoal(g.goal) ? GOAL_LABEL[g.goal as keyof typeof GOAL_LABEL] : g.goal}</span>
+                <span className="text-muted-foreground">{g.started} started · {g.goal === "book_appointment" ? `${g.linkSent + g.reached} link sent` : `${g.reached} reached`}{g.goal === "sell_product" && g.linkSent ? ` · ${g.linkSent} link sent` : ""} · <strong className="text-foreground">{g.rate}%</strong></span>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
 
       <div className="grid gap-5 md:grid-cols-2">
         <div className={card}>

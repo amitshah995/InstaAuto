@@ -5,6 +5,7 @@ import { Send, Loader2, MoreVertical, Zap, ChevronLeft, UserCheck, Bot } from "l
 import { Button } from "@/components/ui/button"
 import { cn } from "@/lib/utils"
 import type { Message } from "@/types/db"
+import { ThreadOwnerBanner } from "@/components/inbox/ThreadOwnerBanner"
 
 interface ChatWindowProps {
     conversationId: string | null
@@ -203,6 +204,9 @@ export function ChatWindow({ conversationId, recipientId, recipientName, userId,
                     <Button variant="ghost" size="icon" className="text-muted-foreground hover:text-foreground"><MoreVertical className="w-4 h-4" /></Button>
                 </div>
             </div>
+
+            {/* Meta AI / thread owner status (lib/handover/*) */}
+            <ThreadOwnerBanner conversationId={conversationId} />
 
             {/* Messages Area */}
             <div className="flex-1 overflow-y-auto p-4 md:p-6 space-y-4 md:space-y-6">

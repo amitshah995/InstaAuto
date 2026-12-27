@@ -3,12 +3,16 @@
 import { useEffect, useState } from "react"
 import { Button } from "@/components/ui/button"
 import { Badge } from "@/components/ui/badge"
-import { Trash2, Link2, Globe, AtSign, Zap, ArrowRight, Lock, MessageCircle, Send, Compass, Eye, Pencil } from "lucide-react"
+import { Trash2, Link2, Globe, AtSign, Zap, ArrowRight, Lock, MessageCircle, Send, Compass, Eye, Pencil, History } from "lucide-react"
 import { useRouter } from "next/navigation"
 import type { Automation } from "@/lib/types"
 import { isNextPostPending } from "@/lib/automations/comment-scope"
 import { RefLinkField } from "@/components/dashboard/RefLinkField"
 import { EditRuleModal } from "@/components/dashboard/EditRuleModal"
+import { RewindPanel } from "@/components/dashboard/RewindPanel"
+import { rewindEligibility } from "@/lib/rewind/plan"
+import { AutomationToggle } from "@/components/dashboard/AutomationToggle"
+import { useWorkspaceRole } from "@/hooks/use-workspace-role"
 
 interface AutomationListProps {
   automations: Automation[]
@@ -79,7 +83,7 @@ export function AutomationList({ automations, onDelete, onUpdate, userId, userna
               <span className="text-[11px] font-normal text-muted-foreground">({waitingRules.length})</span>
             </div>
             {waitingRules.map((rule, idx) => (
-              <RuleCard key={rule.id} rule={rule} onDelete={onDelete} onEdit={(r) => setEditingRule(r)} index={idx} router={router} onPreview={onPreview} username={username} />
+              <RuleCard key={rule.id} rule={rule} onDelete={onDelete} onEdit={(r) => setEditingRule(r)} index={idx} router={router} onPreview={onPreview} username={username} userId={userId} />
             ))}
           </div>
         )}
@@ -93,7 +97,7 @@ export function AutomationList({ automations, onDelete, onUpdate, userId, userna
               <span className="text-[11px] font-normal text-muted-foreground">({globalRules.length})</span>
             </div>
             {globalRules.map((rule, idx) => (
-              <RuleCard key={rule.id} rule={rule} onDelete={onDelete} onEdit={(r) => setEditingRule(r)} index={idx} router={router} onPreview={onPreview} username={username} />
+              <RuleCard key={rule.id} rule={rule} onDelete={onDelete} onEdit={(r) => setEditingRule(r)} index={idx} router={router} onPreview={onPreview} username={username} userId={userId} />
             ))}
           </div>
         )}
@@ -107,7 +111,7 @@ export function AutomationList({ automations, onDelete, onUpdate, userId, userna
               <span className="text-[11px] font-normal text-muted-foreground">({postSpecificRules.length})</span>
             </div>
             {postSpecificRules.map((rule, idx) => (
-              <RuleCard key={rule.id} rule={rule} onDelete={onDelete} onEdit={(r) => setEditingRule(r)} index={idx} mediaUrl={mediaMap[rule.specific_media_id || ""]} isSpecific router={router} onPreview={onPreview} username={username} />
+              <RuleCard key={rule.id} rule={rule} onDelete={onDelete} onEdit={(r) => setEditingRule(r)} index={idx} mediaUrl={mediaMap[rule.specific_media_id || ""]} isSpecific router={router} onPreview={onPreview} username={username} userId={userId} />
             ))}
           </div>
         )}
@@ -129,7 +133,7 @@ export function AutomationList({ automations, onDelete, onUpdate, userId, userna
   )
 }
 
-function RuleCard({ rule, onDelete, onEdit, index, isSpecific, mediaUrl, router, onPreview, username }: {
+function RuleCard({ rule, onDelete, onEdit, index, isSpecific, mediaUrl, router, onPreview, username, userId }: {
   rule: Automation
   onDelete: (id: string) => void
   onEdit?: (rule: Automation) => void
@@ -139,10 +143,19 @@ function RuleCard({ rule, onDelete, onEdit, index, isSpecific, mediaUrl, router,
   router: any
   onPreview?: (rule: Automation) => void
   username?: string | null
+  userId?: string
 }) {
   const [confirming, setConfirming] = useState(false)
+  // Rewind (lib/rewind/*): DM people who commented in the last 7 days. Only offered where it can work.
+  const [showRewind, setShowRewind] = useState(false)
+  const canRewind = !!userId && rewindEligibility(rule as any).ok
   const [showLink, setShowLink] = useState(false)
-  const keywords = rule.trigger_value.split(",").map(k => k.trim()).filter(Boolean)
+  // Agency roles: viewers/agents see the rule but not the edit, builder and delete buttons (the API refuses them too).
+  const canEdit = useWorkspaceRole().can("automations.write")
+  // "From an ad" rules store all_ads or ad ids (lib/ads/referral.ts); show them in words.
+  const keywords = rule.trigger_type === "ad"
+    ? (rule.trigger_value === "all_ads" ? ["From any ad"] : rule.trigger_value.split(",").map(k => `Ad ${k.trim()}`).filter(Boolean))
+    : rule.trigger_value.split(",").map(k => k.trim()).filter(Boolean)
   const isCard = !!rule.response_content?.card
   const cardCount = Array.isArray(rule.response_content?.cards) ? rule.response_content.cards.length : 0
   const isAgentRule = rule.response_content?.response_kind === "ai_agent"
@@ -186,7 +199,8 @@ function RuleCard({ rule, onDelete, onEdit, index, isSpecific, mediaUrl, router,
               </div>
             ) : (
               <div className="flex items-center gap-1 opacity-90 group-hover:opacity-100 transition-all duration-200">
-                {onEdit && (
+                <AutomationToggle id={rule.id} active={rule.is_active !== false} />
+                {canEdit && onEdit && (
                   <Button
                     variant="ghost"
                     size="icon"
@@ -208,6 +222,7 @@ function RuleCard({ rule, onDelete, onEdit, index, isSpecific, mediaUrl, router,
                     <Eye className="w-3.5 h-3.5" />
                   </Button>
                 )}
+                {canEdit && (<>
                 <Button
                   variant="ghost"
                   size="icon"
@@ -226,6 +241,7 @@ function RuleCard({ rule, onDelete, onEdit, index, isSpecific, mediaUrl, router,
                 >
                   <Trash2 className="w-3.5 h-3.5" />
                 </Button>
+                </>)}
               </div>
             )}
           </div>
@@ -267,12 +283,24 @@ function RuleCard({ rule, onDelete, onEdit, index, isSpecific, mediaUrl, router,
               </button>
             )}
 
+            {canRewind && (
+              <button
+                type="button"
+                onClick={() => setShowRewind((v) => !v)}
+                aria-expanded={showRewind}
+                className="inline-flex items-center gap-1 text-[10px] font-semibold text-brand border border-brand/30 rounded-md px-1.5 py-0.5 hover:bg-brand-soft focus-visible:outline-2 focus-visible:outline-brand"
+              >
+                <History className="w-2.5 h-2.5" /> {showRewind ? "Hide Rewind" : "Rewind"}
+              </button>
+            )}
+
             {rule.response_content?.check_follow && (
               <Badge variant="secondary" className="bg-primary/10 text-warn border border-primary/20 text-[10px] px-1.5 py-0">
                 <Lock className="w-2.5 h-2.5 mr-0.5" /> Follow
               </Badge>
             )}
           </div>
+          {canRewind && showRewind && <RewindPanel automationId={String(rule.id)} userId={String(userId)} />}
           {rule.trigger_type === "ref" && showLink && <RefLinkField readOnly username={username} code={String(rule.trigger_value || "")} onChange={() => {}} />}
         </div>
       </div>

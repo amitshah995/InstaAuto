@@ -24,6 +24,7 @@ const EVENT_LABELS: Record<string, string> = {
   comment_matched: "Comment matched",
   "lead.whatsapp_captured": "AI agent: WhatsApp lead",
   "lead.email_captured": "AI agent: email lead",
+  "payment.paid": "Payment link paid",
 }
 
 export function WebhooksPanel() {
