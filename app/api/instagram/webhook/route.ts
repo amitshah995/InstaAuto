@@ -24,6 +24,12 @@ import {
   pickLiveAutomation,
   readCommentValue,
 } from "@/lib/automations/comment-events"
+import { handleThreadSignals } from "@/lib/handover/webhook"
+import { threadBlocked } from "@/lib/handover/store"
+import { paceOrEnqueue } from "@/lib/outbound/queue"
+import { expiryFor, idempotencyKey, privateReplyKey } from "@/lib/outbound/pacing"
+import { adOnceScope, adSourceFor, extractAdReferral, findAdRule } from "@/lib/ads/referral"
+import { getAdWindowUntil, recordAdReferral } from "@/lib/ads/store"
 
 // No default token: a guessable fallback would let anyone subscribe. If this env var is unset, verification fails.
 const WEBHOOK_VERIFY_TOKEN = process.env.INSTAGRAM_WEBHOOK_VERIFY_TOKEN || ""
@@ -281,6 +287,10 @@ export async function POST(request: NextRequest) {
         continue
       }
 
+      // Conversation ownership (Meta Business AI handover): standby messages, pass/take thread control. Runs before any
+      // automation so a chat owned by another app is never answered (lib/handover/*).
+      await handleThreadSignals(user, entry)
+
       const { data: automations } = await supabase
         .from("automations")
         .select("*")
@@ -364,6 +374,12 @@ export async function POST(request: NextRequest) {
 
             console.log(`[v0] ✅ Comment Match: "${match.name}" (ID: ${match.id})`)
             const content = match.response_content
+
+            // Another app (e.g. Meta Business AI) owns the chat with this person: send nothing automatic (lib/handover/*).
+            if (await threadBlocked(user.id, senderId)) {
+              await logRun(supabase, { userId: user.id, igsid: senderId, automationId: match.id, eventType: "comment", triggerText: commentText, matched: true, actionStatus: "skipped", errorMessage: "Meta AI is handling this chat" })
+              continue
+            }
 
             // "Next post" rule seeing its first eligible post: bind it to this post before anything is sent.
             if (pinNextPost) {
@@ -471,6 +487,25 @@ export async function POST(request: NextRequest) {
                 console.error("[v0] 🔴 Public Reply Network Error:", e)
                 publicReplyOk = false
               }
+            }
+
+            // Pacing (lib/outbound/*): over this account's hourly budget the private reply is queued for /api/cron/outbound
+            // instead of sent now. Live comments are never queued (Meta allows the reply only during the broadcast).
+            const pace = await paceOrEnqueue({
+              user,
+              kind: "private_reply",
+              psid: senderId,
+              firstRecipient: { comment_id: commentId },
+              content: agentIntro?.ok ? { message: agentIntro.text } : content,
+              idempotencyKey: privateReplyKey(user.id, commentId),
+              expiresAt: new Date(expiryFor("private_reply", Date.now())),
+              bypassPacing: isLive,
+              log: { automationId: match.id, eventType: "comment", triggerText: commentText },
+              after: { agentStartMediaId: agentRule ? String(mediaId) : undefined, releaseOnFail: onceClaimKey ? [onceClaimKey] : [] },
+            })
+            if (pace !== "inline") {
+              await logRun(supabase, { userId: user.id, igsid: senderId, automationId: match.id, eventType: "comment", triggerText: commentText, matched: true, actionStatus: "skipped", errorMessage: "Queued: sending is paced to keep the account safe" })
+              continue
             }
 
             // Private Reply (DM) — one or more sequential steps
@@ -659,11 +694,31 @@ export async function POST(request: NextRequest) {
             })
           }
 
+          if (match && (await threadBlocked(user.id, senderId))) {
+            console.log(`[handover] Story automation skipped: another app owns this chat`)
+            match = null
+          }
+
           if (match) {
             console.log(`✨ Story automation matched: ${match.name}`)
 
             try {
               const content = match.response_content
+              // Pacing (lib/outbound/*): over budget, the story reply waits in the queue.
+              const storyPace = await paceOrEnqueue({
+                user,
+                kind: "dm",
+                psid: senderId,
+                firstRecipient: { id: senderId },
+                content,
+                idempotencyKey: idempotencyKey(user.id, senderId, `story_${storyEventId}`),
+                expiresAt: new Date(expiryFor("dm", Date.now())),
+                log: { automationId: match.id, eventType: "story", triggerText: null },
+              })
+              if (storyPace !== "inline") {
+                console.log(`[outbound] Story automation queued: ${match.name}`)
+                continue
+              }
               const { ok: storyOk, results: storyResults } = await sendSteps(
                 user.access_token,
                 { id: senderId },
@@ -696,6 +751,8 @@ export async function POST(request: NextRequest) {
 
           // Referral data from an ig.me link can ride inside message, inside postback, or alone (lib/automations/referral.ts).
           const referral = extractReferral(event)
+          // Click-to-Instagram-Direct ad (lib/ads/*): the first message after the click carries the ad id.
+          const adReferral = extractAdReferral(event)
           let triggerType = "",
             triggerValue = ""
           const rawMessageText = event.message?.text || ""
@@ -804,6 +861,11 @@ export async function POST(request: NextRequest) {
 
           // Source tracking: remember which link/QR brought this person in (first touch wins). Independent of
           // whether a rule matches or the chat is handed to a human.
+          // An ad click: label the contact ad:<ad_id> (first touch wins, so before the ref label) and start the ad window.
+          if (adReferral) {
+            await recordContactSource(supabase, user.id, senderId, adSourceFor(adReferral.adId))
+            await recordAdReferral(user.id, senderId, adReferral, Number(event.timestamp) > 0 ? Number(event.timestamp) : Date.now())
+          }
           if (referral) await recordContactSource(supabase, user.id, senderId, sourceForRef(referral.ref))
           // ============================================================
 
@@ -823,6 +885,12 @@ export async function POST(request: NextRequest) {
               actionStatus: "skipped",
               errorMessage: "Human handoff active",
             })
+            continue
+          }
+
+          // Another app (e.g. Meta Business AI) owns this chat: stay silent until Meta passes it back (lib/handover/*).
+          if (await threadBlocked(user.id, senderId)) {
+            await logRun(supabase, { userId: user.id, igsid: senderId, eventType: triggerType === "postback" ? "postback" : "dm", triggerText: triggerValue, matched: false, actionStatus: "skipped", errorMessage: "Meta AI is handling this chat" })
             continue
           }
 
@@ -1053,6 +1121,9 @@ export async function POST(request: NextRequest) {
             // Priority -1: an ig.me ref link. The "ref" rule with that code runs first, even when the first
             // message carries text, because the link says exactly which automation the person asked for.
             if (refRule) match = refRule
+
+            // Priority -0.5: "From an ad" rule for the ad the person tapped (a rule for this ad id beats "all ads").
+            if (!match && adReferral) match = findAdRule(dmAutomations, adReferral.adId)
 
             // Priority 0: a tapped quick reply chip. A chip with its own reply answers by itself; a rule can also be
             // triggered by the chip payload (trigger_type quick_reply). Anything else falls through to keywords,
@@ -1449,6 +1520,15 @@ STRICT RULES — follow every single one:
             }
           }
 
+          // Ad rules: "once per person" per ad (default on in the rule form), same atomic claim as ref links.
+          if (match.trigger_type === "ad" && adReferral && isOncePerPerson(content)) {
+            refOnceClaim = onceKey(String(match.id), String(senderId), adOnceScope(adReferral.adId))
+            if (await isDuplicateEvent(supabase, refOnceClaim, "once")) {
+              await logRun(supabase, { userId: user.id, igsid: senderId, automationId: match.id, eventType: "dm", triggerText: triggerValue, matched: true, actionStatus: "skipped", errorMessage: "Already sent once to this person for this ad" })
+              continue
+            }
+          }
+
           // Lead-qualification flow: instead of sending the configured reply
           // directly, ask the first question and mark this conversation as
           // "in a flow" — the next inbound DM is captured as the answer by
@@ -1566,6 +1646,26 @@ STRICT RULES — follow every single one:
                 },
               }
             : content
+
+          // Pacing (lib/outbound/*): over this account's hourly budget the reply is queued instead of sent now.
+          // A chat from a Click-to-Direct ad may wait up to the ad window (7 days) instead of 24h.
+          const adWindowUntilMs = await getAdWindowUntil(user.id, senderId)
+          const replyPace = await paceOrEnqueue({
+            user,
+            kind: "dm",
+            psid: senderId,
+            firstRecipient: { id: senderId },
+            content: sendContent,
+            idempotencyKey: idempotencyKey(user.id, senderId, `dm_${dmEventId}`),
+            expiresAt: new Date(expiryFor("dm", Date.now(), adWindowUntilMs)),
+            windowUntil: adWindowUntilMs && adWindowUntilMs > Date.now() + 24 * 3600_000 ? new Date(adWindowUntilMs) : undefined,
+            log: { automationId: match.id ?? null, eventType: triggerType === "postback" ? "postback" : "dm", triggerText: triggerValue },
+            after: { releaseOnFail: refOnceClaim ? [refOnceClaim] : [] },
+          })
+          if (replyPace !== "inline") {
+            await logRun(supabase, { userId: user.id, igsid: senderId, automationId: match.id, eventType: triggerType === "postback" ? "postback" : "dm", triggerText: triggerValue, matched: true, actionStatus: "skipped", errorMessage: "Queued: sending is paced to keep the account safe" })
+            continue
+          }
 
           const { ok: dmOk, results: dmResults } = await sendSteps(
             user.access_token,

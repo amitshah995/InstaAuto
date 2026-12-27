@@ -6,7 +6,7 @@ import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Textarea } from "@/components/ui/textarea"
 import { Switch } from "@/components/ui/switch"
-import { Plus, Trash2, Lock, Film, ArrowRight, ArrowLeft, Check, Sparkles, MessageCircle, Send, AtSign, Heart, MessageSquare, ListOrdered, Clock, ListChecks, QrCode as QrCodeIcon } from "lucide-react"
+import { Plus, Trash2, Lock, Film, ArrowRight, ArrowLeft, Check, Sparkles, MessageCircle, Send, AtSign, Heart, MessageSquare, ListOrdered, Clock, ListChecks, QrCode as QrCodeIcon, Megaphone } from "lucide-react"
 import { TagInput } from "@/components/ui/tag-input"
 import type { AutomationTemplate } from "@/lib/automation-templates"
 import { toast } from "sonner"
@@ -14,6 +14,7 @@ import { hasPlaceholders } from "@/lib/audit/recommendations"
 import { PhonePreview } from "@/components/dashboard/PhonePreview"
 import { RefLinkField } from "@/components/dashboard/RefLinkField"
 import { isValidRefCode } from "@/lib/automations/referral"
+import { isValidAdFilter, normalizeAdFilter } from "@/lib/ads/referral"
 import { CommentScopeField } from "@/components/dashboard/CommentScopeField"
 import type { CommentScope } from "@/lib/automations/comment-scope"
 import { CardCarouselEditor, cardDraftToContent, newCardDraft, type CardDraft } from "@/components/dashboard/CardCarouselEditor"
@@ -43,6 +44,9 @@ export function CreateRuleForm({ userId, username, triggerSource, onSuccess, tem
   // DM rules can also start from an ig.me link or QR code carrying a ref code (see lib/automations/referral.ts).
   const [refMode, setRefMode] = useState(false)
   const [refCode, setRefCode] = useState("")
+  // DM rules can start from a Click-to-Instagram-Direct ad, optionally only for some ad IDs (lib/ads/referral.ts).
+  const [adMode, setAdMode] = useState(false)
+  const [adIds, setAdIds] = useState("")
   const [triggers, setTriggers] = useState<string[]>(d?.triggers ?? [])
   const [storyTriggerType, setStoryTriggerType] = useState<'mention' | 'reaction' | 'reply'>(d?.storyTriggerType ?? 'mention')
   const [selectedReel, setSelectedReel] = useState<any | null>(null)
@@ -69,6 +73,8 @@ export function CreateRuleForm({ userId, username, triggerSource, onSuccess, tem
   const [checkFollow, setCheckFollow] = useState(d?.checkFollow ?? false)
   const [oncePerPerson, setOncePerPerson] = useState(false)
   const [publicReply, setPublicReply] = useState(defaultPublicReplyDraft())
+  // Rewind (lib/rewind/*): after creating, also DM people who commented in the last 7 days.
+  const [rewindPast, setRewindPast] = useState(false)
 
   // Media
   const [reels, setReels] = useState<any[]>([])
@@ -156,6 +162,13 @@ export function CreateRuleForm({ userId, username, triggerSource, onSuccess, tem
       toast.error("Select a Post", { description: "Pick the post or reel this applies to, or choose another option." })
       return false
     }
+    if (triggerSource === 'dm' && adMode) {
+      if (!isValidAdFilter(adIds)) {
+        toast.error("Check the ad IDs", { description: "Use the numeric ad IDs from Ads Manager, separated by commas, or leave it empty for all ads." })
+        return false
+      }
+      return true
+    }
     if (triggerSource === 'dm' && refMode) {
       if (!isValidRefCode(refCode)) {
         toast.error("Add a link code", { description: "Use lowercase letters, numbers, - or _ (for example summer-sale)." })
@@ -212,7 +225,7 @@ export function CreateRuleForm({ userId, username, triggerSource, onSuccess, tem
     }
 
     const content: any = { check_follow: checkFollow }
-    if ((triggerSource === 'comment' || (triggerSource === 'dm' && refMode)) && oncePerPerson) content.once_per_person = true
+    if ((triggerSource === 'comment' || (triggerSource === 'dm' && (refMode || adMode))) && oncePerPerson) content.once_per_person = true
     if (triggerSource === 'comment') content.comment_scope = commentScope
     if (triggerSource === 'comment') content.public_reply = publicReplyToContent(publicReply)
     if (type === "leadgen") {
@@ -248,12 +261,14 @@ export function CreateRuleForm({ userId, username, triggerSource, onSuccess, tem
           userId,
           name,
           trigger_source: triggerSource,
-          trigger_type: triggerSource === 'dm' && refMode
+          trigger_type: triggerSource === 'dm' && adMode
+            ? "ad"
+            : triggerSource === 'dm' && refMode
             ? "ref"
             : replyToAll
               ? (triggerSource === 'dm' ? "wildcard" : "reply_all")
               : (triggerSource === 'story' ? storyTriggerType : "keyword"),
-          trigger_value: triggerSource === 'dm' && refMode ? refCode : replyToAll ? (triggerSource === 'dm' ? "ALL_DMS" : "ALL_COMMENTS") :
+          trigger_value: triggerSource === 'dm' && adMode ? normalizeAdFilter(adIds) : triggerSource === 'dm' && refMode ? refCode : replyToAll ? (triggerSource === 'dm' ? "ALL_DMS" : "ALL_COMMENTS") :
             (triggerSource === 'story' && storyTriggerType === 'mention') ? "ALL_MENTIONS" :
               (triggerSource === 'story' && storyTriggerType === 'reaction' && triggers.length === 0) ? "ALL_REACTIONS" :
                 triggers.length > 0 ? triggers.join(", ") : "ALL",
@@ -265,6 +280,21 @@ export function CreateRuleForm({ userId, username, triggerSource, onSuccess, tem
       toast.dismiss(loadingToast)
       if (res.ok) {
         toast.success("Automation Created! 🎉")
+        // Rewind: start it for the new rule. It only queues messages; they go out gradually (lib/outbound/*).
+        if (rewindPast && triggerSource === 'comment' && commentScope !== 'next') {
+          const created = await res.json().catch(() => null)
+          if (created?.id) {
+            const rw = await fetch("/api/automations/rewind", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ userId, automationId: created.id }),
+            }).catch(() => null)
+            const rwBody = rw ? await rw.json().catch(() => ({})) : {}
+            if (rw?.ok) toast.success("Rewind started", { description: rwBody?.label || "Past commenters will get your DM gradually." })
+            else toast.error("Rewind did not start", { description: typeof rwBody?.error === "string" ? rwBody.error : "You can start it later from the automation list." })
+          }
+        }
+        setRewindPast(false)
         // Reset everything
         setStep(1)
         setName("")
@@ -272,6 +302,8 @@ export function CreateRuleForm({ userId, username, triggerSource, onSuccess, tem
         setReplyToAll(false)
         setRefMode(false)
         setRefCode("")
+        setAdMode(false)
+        setAdIds("")
         setMessageText("")
         setTextChips([])
         setCards([newCardDraft()])
@@ -463,7 +495,7 @@ export function CreateRuleForm({ userId, username, triggerSource, onSuccess, tem
           onClick={() => {
             const next = !refMode
             setRefMode(next)
-            if (next) { setReplyToAll(false); setOncePerPerson(true) } else setOncePerPerson(false)
+            if (next) { setReplyToAll(false); setAdMode(false); setOncePerPerson(true) } else setOncePerPerson(false)
           }}
           aria-pressed={refMode}
           className={`w-full p-4 rounded-xl border transition-all flex items-center gap-3 ${
@@ -485,8 +517,52 @@ export function CreateRuleForm({ userId, username, triggerSource, onSuccess, tem
 
       {triggerSource === 'dm' && refMode && <RefLinkField username={username} code={refCode} onChange={setRefCode} nameHint={name} />}
 
+      {/* Start from a Click-to-Instagram-Direct ad — DMs only (lib/ads/referral.ts) */}
+      {triggerSource === 'dm' && (
+        <button
+          type="button"
+          onClick={() => {
+            const next = !adMode
+            setAdMode(next)
+            if (next) { setReplyToAll(false); setRefMode(false); setOncePerPerson(true) } else setOncePerPerson(false)
+          }}
+          aria-pressed={adMode}
+          className={`w-full p-4 rounded-xl border transition-all flex items-center gap-3 ${
+            adMode ? 'border-brand/50 bg-brand-soft' : 'border-border hover:border-muted-foreground/30 hover:bg-secondary'
+          }`}
+        >
+          <div className={`w-10 h-10 rounded-lg flex items-center justify-center ${adMode ? 'bg-brand-soft text-brand' : 'bg-secondary text-muted-foreground'}`}>
+            <Megaphone className="w-5 h-5" />
+          </div>
+          <div className="text-left flex-1">
+            <p className={`text-sm font-bold ${adMode ? 'text-brand' : 'text-foreground'}`}>From an ad</p>
+            <p className="text-[11px] text-muted-foreground">Runs when someone messages you from a click-to-Instagram ad. Contacts are labelled with the ad they came from.</p>
+          </div>
+          <div className={`w-5 h-5 rounded-full border-2 transition-all ${adMode ? 'border-brand bg-brand' : 'border-border'}`}>
+            {adMode && <Check className="w-3 h-3 text-white m-auto mt-0.5" />}
+          </div>
+        </button>
+      )}
+
+      {triggerSource === 'dm' && adMode && (
+        <div className="space-y-2">
+          <Label htmlFor="ad-ids" className="text-[11px] text-muted-foreground font-bold uppercase tracking-wider ml-1">Ad IDs (optional)</Label>
+          <Input
+            id="ad-ids"
+            value={adIds}
+            onChange={(e) => setAdIds(e.target.value)}
+            inputMode="numeric"
+            className="bg-secondary/30 border-border focus:bg-secondary/50"
+            placeholder="Leave empty for all ads, or e.g. 120211234567890123"
+          />
+          <p className="text-[10px] text-muted-foreground ml-1">
+            Find the ad ID in Ads Manager. Separate several with commas. Instagram may keep these chats open for up to 7 days after the person&apos;s first message.
+          </p>
+        </div>
+      )}
+
       {/* Reply to all toggle — DMs only */}
-      {triggerSource === 'dm' && !refMode && (
+      {triggerSource === 'dm' && !refMode && !adMode && (
         <button
           type="button"
           onClick={() => setReplyToAll(!replyToAll)}
@@ -512,7 +588,7 @@ export function CreateRuleForm({ userId, username, triggerSource, onSuccess, tem
       )}
 
       {/* Keyword input — conditional */}
-      {!(triggerSource === 'dm' && refMode) && !(replyToAll && (triggerSource === 'comment' || triggerSource === 'dm' || triggerSource === 'live')) && !(triggerSource === 'story' && storyTriggerType === 'mention') && (
+      {!(triggerSource === 'dm' && (refMode || adMode)) && !(replyToAll && (triggerSource === 'comment' || triggerSource === 'dm' || triggerSource === 'live')) && !(triggerSource === 'story' && storyTriggerType === 'mention') && (
         <div className="space-y-2">
           <Label className="text-[11px] text-muted-foreground font-bold uppercase tracking-wider ml-1">
             {triggerSource === 'story' && storyTriggerType === 'reaction' ? 'Emoji Filter (optional)' : 'Keywords'}
@@ -802,7 +878,7 @@ export function CreateRuleForm({ userId, username, triggerSource, onSuccess, tem
         </div>
       </button>
 
-      {(triggerSource === 'comment' || (triggerSource === 'dm' && refMode)) && (
+      {(triggerSource === 'comment' || (triggerSource === 'dm' && (refMode || adMode))) && (
         <label className="w-full p-4 rounded-xl border border-border hover:border-muted-foreground/30 hover:bg-secondary transition-all flex items-start gap-3 cursor-pointer">
           <input
             type="checkbox"
@@ -813,7 +889,9 @@ export function CreateRuleForm({ userId, username, triggerSource, onSuccess, tem
           <div className="text-left flex-1">
             <p className="text-sm font-bold text-foreground">{triggerSource === 'dm' ? 'Once per person' : 'Once per person per post'}</p>
             <p className="text-[11px] text-muted-foreground">
-              {triggerSource === 'dm'
+              {triggerSource === 'dm' && adMode
+                ? "If the same person comes from this ad again, they won't get the messages again"
+                : triggerSource === 'dm'
                 ? "If the same person opens this link again, they won't get the messages again"
                 : "Repeat comments from the same person on the same post won't get another reply or DM"}
             </p>
@@ -823,13 +901,31 @@ export function CreateRuleForm({ userId, username, triggerSource, onSuccess, tem
 
       {triggerSource === 'comment' && <PublicReplyField value={publicReply} onChange={setPublicReply} />}
 
+      {/* Rewind: past commenters (last 7 days). Not for "next post" rules, which have no comments yet. */}
+      {triggerSource === 'comment' && commentScope !== 'next' && (
+        <label className="w-full p-4 rounded-xl border border-border hover:border-muted-foreground/30 hover:bg-secondary transition-all flex items-start gap-3 cursor-pointer">
+          <input
+            type="checkbox"
+            checked={rewindPast}
+            onChange={(e) => setRewindPast(e.target.checked)}
+            className="mt-1 h-4 w-4 accent-primary cursor-pointer"
+          />
+          <div className="text-left flex-1">
+            <p className="text-sm font-bold text-foreground">Also send to people who already commented in the last 7 days</p>
+            <p className="text-[11px] text-muted-foreground">
+              Instagram allows one private reply per comment within 7 days. Matching comments get your DM once, sent gradually to keep your account safe. Up to 500 people.
+            </p>
+          </div>
+        </label>
+      )}
+
       {/* Summary card */}
       <div className="p-4 rounded-xl bg-secondary/30 border border-border space-y-3">
         <p className="text-[10px] text-muted-foreground uppercase tracking-wider font-bold">Summary</p>
         <div className="flex items-center gap-2 text-sm">
           <span className="text-muted-foreground font-medium">When:</span>
           <span className="text-foreground font-semibold">
-            {triggerSource === 'dm' && refMode ? `Link code: ${refCode || '...'}` : replyToAll ? (triggerSource === 'dm' ? 'Any DM' : triggerSource === 'live' ? 'Any live comment' : 'Any comment') :
+            {triggerSource === 'dm' && adMode ? (adIds.trim() ? `Message from ad ${normalizeAdFilter(adIds).split(',').join(', ')}` : 'Message from any of your ads') : triggerSource === 'dm' && refMode ? `Link code: ${refCode || '...'}` : replyToAll ? (triggerSource === 'dm' ? 'Any DM' : triggerSource === 'live' ? 'Any live comment' : 'Any comment') :
               triggerSource === 'story' && storyTriggerType === 'mention' ? 'Story mention' :
                 triggers.length > 0 ? triggers.join(", ") : 'All messages'}
           </span>

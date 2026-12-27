@@ -32,6 +32,11 @@ import { BRAND_NAME } from "@/lib/site"
 import { ConditionRulesEditor } from "@/components/flows/condition-rules-editor"
 import { DEFAULT_TIMEZONE, sanitizeRules, type CondRule } from "@/lib/flows/conditions"
 import { QuickRepliesField, quickRepliesFromContent, quickRepliesToContent, type QuickReplyDraft } from "@/components/dashboard/QuickRepliesField"
+import { isValidAdFilter, normalizeAdFilter } from "@/lib/ads/referral"
+
+// Trigger types the canvas keeps as they are when saving (the trigger node's `extra`). Anything else saves as keyword, as before
+// (postback / quick reply payloads are case-sensitive and the API lowercases values, so they are deliberately not kept).
+const KEPT_TRIGGER_TYPES = new Set(["keyword", "reply_all", "wildcard", "ref", "ad", "mention", "reaction", "reply"])
 
 interface Node {
   id: string
@@ -690,6 +695,14 @@ function FlowBuilderContent() {
           return
         }
 
+        // "From an ad" trigger (lib/ads/referral.ts): DM only, ad ids or all ads.
+        const triggerType = KEPT_TRIGGER_TYPES.has(String(triggerNode.extra)) ? String(triggerNode.extra) : "keyword"
+        if (triggerType === "ad" && (triggerSource !== "dm" || !isValidAdFilter(triggerNode.content))) {
+          toast.error("Check the ad trigger", { description: "Ad triggers work for DM flows. Use numeric ad IDs separated by commas, or leave it empty for all ads." })
+          setIsSaved(false)
+          return
+        }
+
         const isFollowGateActive = nodes.some(n => n.type === "action" && n.title === "Follower Check" && connections.some(c => c.toId === n.id || c.fromId === n.id))
 
         const res = await fetch("/api/automations", {
@@ -699,7 +712,9 @@ function FlowBuilderContent() {
             id: flowId,
             name: automationName,
             trigger_source: triggerSource,
-            trigger_value: triggerNode.content,
+            // Sent explicitly so saving here no longer turns a link, ad or reply-all rule into a keyword rule.
+            trigger_type: triggerType,
+            trigger_value: triggerType === "ad" ? normalizeAdFilter(triggerNode.content) : triggerNode.content,
             content: {
               // Keep settings this canvas does not edit (public reply, once per person, comment scope...).
               ...(originalContent || {}),
@@ -1051,11 +1066,32 @@ function FlowBuilderContent() {
                   </div>
                 </div>
 
+                {/* Trigger list for DM flows: keyword or "From an ad" (Click-to-Instagram-Direct, lib/ads/referral.ts) */}
+                {selectedNode.type === "trigger" && triggerSource === "dm" && (selectedNode.extra === "keyword" || selectedNode.extra === "ad" || !selectedNode.extra) && (
+                  <div className="space-y-1.5">
+                    <label htmlFor="flow-trigger-type" className="text-[10px] font-black text-muted-foreground uppercase tracking-widest block">Starts when</label>
+                    <select
+                      id="flow-trigger-type"
+                      value={selectedNode.extra === "ad" ? "ad" : "keyword"}
+                      onChange={(e) => {
+                        const v = e.target.value
+                        updateSelectedNode("extra", v)
+                        updateSelectedNode("title", v === "ad" ? "DM From an Ad" : "DM Keyword Trigger")
+                        if (v === "ad" && !isValidAdFilter(selectedNode.content)) updateSelectedNode("content", "")
+                      }}
+                      className="w-full h-10 px-3 rounded-xl border border-border bg-background text-xs font-semibold outline-none focus:border-primary/60"
+                    >
+                      <option value="keyword">Someone DMs a keyword</option>
+                      <option value="ad">Someone messages from an ad</option>
+                    </select>
+                  </div>
+                )}
+
                 {/* Node Content text area — not shown for condition nodes, which have no message of their own */}
                 {selectedNode.type !== "condition" && (
                   <div className="space-y-1.5">
                     <label className="text-[10px] font-black text-muted-foreground uppercase tracking-widest block">
-                      {selectedNode.type === "trigger" ? "Trigger Word / Keywords" : selectedNode.type === "delay" ? "Delay Time (seconds)" : isAiNode(selectedNode) ? "What should the AI do? (instruction)" : isSetVariableNode(selectedNode) ? "Variable name" : isRemoveTagNode(selectedNode) ? "Tag to remove" : isTagNode(selectedNode) ? "Tag to add" : "Message (use {{name}} to insert a saved value)"}
+                      {selectedNode.type === "trigger" && selectedNode.extra === "ad" ? "Ad IDs (leave empty for all ads)" : selectedNode.type === "trigger" ? "Trigger Word / Keywords" : selectedNode.type === "delay" ? "Delay Time (seconds)" : isAiNode(selectedNode) ? "What should the AI do? (instruction)" : isSetVariableNode(selectedNode) ? "Variable name" : isRemoveTagNode(selectedNode) ? "Tag to remove" : isTagNode(selectedNode) ? "Tag to add" : "Message (use {{name}} to insert a saved value)"}
                     </label>
                     <textarea
                       rows={4}
@@ -1213,7 +1249,9 @@ function FlowBuilderContent() {
                   <div className="min-w-0">
                     <p className="text-[10px] font-bold text-foreground uppercase tracking-wider">Node Guide</p>
                     <p className="text-[10px] text-muted-foreground leading-normal mt-0.5">
-                      {selectedNode.type === 'trigger'
+                      {selectedNode.type === 'trigger' && selectedNode.extra === 'ad'
+                        ? (selectedNode.content.trim() ? `Fires when someone messages you from ad ${selectedNode.content}.` : 'Fires when someone messages you from any of your click-to-Instagram ads.')
+                        : selectedNode.type === 'trigger'
                         ? `Fires when the keyword matches "${selectedNode.content}".`
                         : selectedNode.type === 'condition'
                           ? (selectedNode.waitForReply === false ? 'Checks its rules right away and routes to the first branch that matches.' : 'Pauses the flow and waits for the person\'s reply, then routes to the matching branch.')
