@@ -17,7 +17,7 @@ import { emitEvent } from "@/lib/webhooks/events"
 import { verifyWebhookSignature } from "@/lib/billing/razorpay-verify"
 import { markGoalPaid } from "@/lib/agent/goals-db"
 import { createPaymentsStore } from "./store.ts"
-import { buildOwnerLinkRequest, buildPaymentCardMessage, newReferenceId, ownerPaymentLinksEnabled, paidEventBelongsTo, parsePaymentLinkPaid } from "./owner-link.ts"
+import { buildOwnerLinkRequest, buildPaymentCardMessage, newReferenceId, ownerPaymentLinksEnabled, paidEventBelongsTo, paidRevenueInput, parsePaymentLinkPaid } from "./owner-link.ts"
 import { isProductKey, type Product } from "./products.ts"
 import { recordAttributedRevenue } from "@/lib/revenue"
 
@@ -171,15 +171,7 @@ export async function handlePaidWebhook(userId: string, rawBody: string, signatu
   }, { eventId: `payment.paid:${userId}:${evt.linkId}` })
   // Revenue attribution (lib/revenue): credits the Reel / automation / source that produced this payment, so Analytics can
   // show revenue by automation. Idempotent on paymentId and never throws, so a replayed webhook counts the money once.
-  await recordAttributedRevenue({
-    userId,
-    igsid: row.igsid,
-    amountPaise: evt.amountPaid ?? (Number(row.amount_paise) || 0),
-    currency: "INR",
-    paymentId: evt.paymentId || evt.linkId,
-    automationId: row.automation_id ?? null,
-    mediaId: row.media_id ?? null,
-    source: row.source ?? null,
-  })
+  // paidRevenueInput keeps the contact's first-touch source (ad / ref link) instead of the send path (rule / flow / agent).
+  await recordAttributedRevenue(paidRevenueInput(userId, row, evt))
   return { status: 200, body: { ok: true } }
 }

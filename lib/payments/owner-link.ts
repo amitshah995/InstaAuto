@@ -116,6 +116,32 @@ export function parsePaymentLinkPaid(rawBody: string): PaidEvent | "ignore" | nu
   }
 }
 
+/**
+ * What a verified, first-time `payment_link.paid` records as attributed revenue (lib/revenue). Pure, so it is tested.
+ *  - amount: what Razorpay says was paid when it is a positive whole number of paise, else the link's stored amount.
+ *  - source: NOT the link's send path (rule / flow / agent). Revenue `source` is the contact's first touch (ad:..., ref:...),
+ *    which lib/revenue reads from the contact when this is null. Passing "rule" here would hide the ad / ref link.
+ *  - payment id: Razorpay's payment id (globally unique, the idempotency key), else the link id.
+ */
+export function paidRevenueInput(
+  userId: string,
+  row: { igsid: string; amount_paise: unknown; automation_id?: string | null; media_id?: string | null },
+  evt: Pick<PaidEvent, "linkId" | "paymentId" | "amountPaid">,
+) {
+  const paid = evt.amountPaid
+  const amountPaise = typeof paid === "number" && Number.isSafeInteger(paid) && paid > 0 ? paid : Number(row.amount_paise) || 0
+  return {
+    userId,
+    igsid: row.igsid,
+    amountPaise,
+    currency: "INR",
+    paymentId: evt.paymentId || evt.linkId,
+    automationId: row.automation_id ?? null,
+    mediaId: row.media_id ?? null,
+    source: null,
+  }
+}
+
 /** A webhook for owner A must never settle a link of owner B: the note we attached must match the URL's account. */
 export function paidEventBelongsTo(evt: PaidEvent, userId: string): boolean {
   const owner = evt.notes.celra_user_id
