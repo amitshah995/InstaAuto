@@ -9,6 +9,7 @@ import { CreateRuleForm } from "@/components/dashboard/CreateRuleForm"
 import { MessageCircle, Send, Sparkles, Zap, Plus, Loader2, X, RefreshCw, Eye, Flame, Inbox, Heart, MessageSquare, Radio, LayoutTemplate, ArrowRight } from "lucide-react"
 import { AutomationTransfer } from "@/components/dashboard/AutomationTransfer"
 import { IceBreakersManager } from "@/components/dashboard/IceBreakersManager"
+import { QueueStatusCard } from "@/components/dashboard/QueueStatusCard"
 import type { Automation } from "@/lib/types"
 import { AUTOMATION_TEMPLATES, TEMPLATE_GOALS, type AutomationTemplate } from "@/lib/automation-templates"
 import { BRAND_NAME } from "@/lib/site"
@@ -372,6 +373,9 @@ export default function AutomationsPage() {
                 )}
 
                 {/* Standard Automation List for Comments, DMs, and Stories */}
+
+                {/* Paced sending queue + chats handled by Meta AI (lib/outbound/*, lib/handover/*) */}
+                {userId && <QueueStatusCard userId={userId} />}
 
                 {/* Automation List */}
                 {isLoading ? (
