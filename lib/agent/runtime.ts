@@ -23,6 +23,7 @@ import type { AgentContext, AgentState, Effect, HistoryItem } from "./types.ts"
 import { goalsStore } from "./goals-db.ts"
 import { followupDueAt, goalStatusFor, mergeGoalStatus, type GoalConfig } from "./goals.ts"
 import { sendGoalEffects } from "./goal-actions.ts"
+import { recordKnowledgeGapFromTurn } from "./gaps-db.ts"
 import { paymentsStore } from "@/lib/payments/service"
 import { ownerPaymentLinksEnabled } from "@/lib/payments/owner-link"
 import { documentsStore } from "@/lib/documents/service"
@@ -224,7 +225,7 @@ export async function handleAgentDm(user: any, conv: { id: string | number } | n
       goalSends = await sendGoalEffects(user, senderId, turn.effects, { mediaId: ac.mediaId || null, bookingUrl: ctx.goal?.bookingUrl ?? null })
       if (goalSends.failed) note = `${note ? `${note}; ` : ""}${goalSends.failed} goal action(s) not sent`
     }
-    await afterTurnBookkeeping(user, senderId, ac.mediaId, ctx, turn, { delivered: status === "sent", conv, handoff })
+    await afterTurnBookkeeping(user, senderId, ac.mediaId, ctx, turn, { delivered: status === "sent", conv, handoff, userText: text })
     // Handoff: silence every bot for this person (the Inbox shows the chat as human-handled).
     if (handoff) await rawQuery(`UPDATE conversations SET human_handled = TRUE WHERE user_id = $1 AND recipient_id = $2`, [user.id, senderId]).catch(() => {})
     return { handled: true, status, note, handoff }
@@ -235,10 +236,10 @@ export async function handleAgentDm(user: any, conv: { id: string | number } | n
 }
 
 /**
- * After a live turn: goal status from facts (code, not the model) and the one follow-up schedule.
+ * After a live turn: goal status from facts (code, not the model), the knowledge-gap log and the one follow-up schedule.
  * Best effort: a failure here never changes what was sent. Called only by handleAgentDm.
  */
-async function afterTurnBookkeeping(user: any, igsid: string, mediaId: string, ctx: AgentContext, turn: TurnResult, p: { delivered: boolean; conv: any; handoff: boolean }) {
+async function afterTurnBookkeeping(user: any, igsid: string, mediaId: string, ctx: AgentContext, turn: TurnResult, p: { delivered: boolean; conv: any; handoff: boolean; userText: string }) {
   const gs = goalsStore()
   try {
     if (ctx.goal) {
@@ -248,6 +249,8 @@ async function afterTurnBookkeeping(user: any, igsid: string, mediaId: string, c
       if (merged !== cur) await gs.updateGoalStatus(user.id, igsid, merged)
     }
   } catch { /* migration 52 not run */ }
+  // "Unanswered questions": stored PII-scrubbed, grouped per Reel (lib/agent/gaps.ts).
+  await recordKnowledgeGapFromTurn(user.id, mediaId || null, p.userText, turn)
   try {
     const settings = await gs.getSettings(user.id)
     const reached = ctx.goal ? goalStatusFor(ctx.goal.goal, turn.state) === "reached" : false
