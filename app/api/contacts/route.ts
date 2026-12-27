@@ -3,6 +3,7 @@ import { getSupabaseServerClient } from "@/lib/supabase-server"
 import { getSessionUserId } from "@/lib/auth"
 import { z } from "zod"
 import { applyTagChange } from "@/lib/contacts/segments"
+import { requireRole } from "@/lib/roles/require-role"
 
 export async function GET(request: NextRequest) {
   try {
@@ -34,6 +35,8 @@ const PatchSchema = z.object({
 
 // Bulk-safe update: add/remove tags on one or many contacts, or set notes/name (single id).
 export async function PATCH(request: NextRequest) {
+  const role = await requireRole(request, "contacts.write") // agency roles (lib/roles/matrix.ts)
+  if (!role.ok) return role.res
   try {
     const userId = getSessionUserId(request)
     if (!userId) return NextResponse.json({ error: "Not authenticated" }, { status: 401 })

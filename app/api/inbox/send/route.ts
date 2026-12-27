@@ -1,8 +1,11 @@
 import { type NextRequest, NextResponse } from "next/server"
 import { getSupabaseServerClient } from "@/lib/supabase-server"
 import { authorizeUser } from "@/lib/auth"
+import { requireRole } from "@/lib/roles/require-role"
 
 export async function POST(request: NextRequest) {
+  const role = await requireRole(request, "inbox.reply") // agency roles (lib/roles/matrix.ts)
+  if (!role.ok) return role.res
     try {
         const body = await request.json()
         const { userId: claimedUserId, recipientId, message, attachment, tag } = body

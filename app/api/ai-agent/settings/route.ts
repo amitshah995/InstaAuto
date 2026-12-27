@@ -10,6 +10,7 @@ import { createAgentStore } from "@/lib/agent/store"
 import { clampScores } from "@/lib/agent/scoring"
 import { LANGUAGES, TONES } from "@/lib/agent/types"
 import { CONSENT_LINE, EMAIL_OFFER_LINE } from "@/lib/agent/consent"
+import { requireRole } from "@/lib/roles/require-role"
 
 export async function GET(request: NextRequest) {
   const u = agentUser(request)
@@ -22,6 +23,8 @@ export async function GET(request: NextRequest) {
 }
 
 export async function PUT(request: NextRequest) {
+  const role = await requireRole(request, "ai_agent.write") // agency roles (lib/roles/matrix.ts)
+  if (!role.ok) return role.res
   const body = await request.json().catch(() => ({}))
   const u = agentUser(request, body?.userId)
   if (!u.ok) return u.res

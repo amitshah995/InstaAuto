@@ -10,8 +10,11 @@ import { agentUser, failure } from "@/lib/agent/api"
 import { runSimulation } from "@/lib/agent/runtime"
 import { agentEnabled, parseState } from "@/lib/agent/engine"
 import { cleanUntrusted } from "@/lib/agent/injection"
+import { requireRole } from "@/lib/roles/require-role"
 
 export async function POST(request: NextRequest) {
+  const role = await requireRole(request, "ai_agent.write") // agency roles (lib/roles/matrix.ts)
+  if (!role.ok) return role.res
   const body = await request.json().catch(() => ({}))
   const u = agentUser(request, body?.userId)
   if (!u.ok) return u.res

@@ -4,6 +4,7 @@ import { getSessionUserId } from "@/lib/auth"
 import { siteBase } from "@/lib/links/core"
 import { normalizeHandle } from "@/lib/shop/core"
 import { sendPostToWhatsApp, whatsappConfigured } from "@/lib/whatsapp-saas"
+import { requireRole } from "@/lib/roles/require-role"
 
 export async function GET() {
   return NextResponse.json({ configured: whatsappConfigured() })
@@ -11,6 +12,8 @@ export async function GET() {
 
 // Sends one of the owner's posts through the WhatsApp SaaS slot. Returns 501 until that API is filled in.
 export async function POST(request: NextRequest) {
+  const role = await requireRole(request, "content.write") // agency roles (lib/roles/matrix.ts)
+  if (!role.ok) return role.res
   const userId = getSessionUserId(request)
   if (!userId) return NextResponse.json({ error: "Not authenticated" }, { status: 401 })
   const body = await request.json().catch(() => null)

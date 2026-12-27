@@ -11,6 +11,10 @@
  * stored hash is then compared again in constant time.
  */
 import { generateToken, hashToken, hashesEqual, looksLikeToken, normalizeScopes, type Scope } from "./tokens.ts"
+import { memberRoleOf } from "../roles/member-role.ts"
+import { effectiveTokenScopes } from "../roles/matrix.ts"
+
+export { memberRoleOf }
 
 export type QueryFn = <T = any>(text: string, values?: any[]) => Promise<T[]>
 
@@ -41,21 +45,6 @@ export interface TokenRow {
   revoked_at: string | null
 }
 
-/** Role of `memberId` in `accountId`'s team, or null when they are not on it. Tolerates migration 61 not being run yet. */
-export async function memberRoleOf(q: QueryFn, accountId: string, memberId: string): Promise<string | null> {
-  if (String(accountId) === String(memberId)) return "owner"
-  try {
-    const r = await q<{ role: string | null }>(`SELECT role FROM team_members WHERE owner_id=$1 AND member_id=$2`, [accountId, memberId])
-    if (!r.length) return null
-    return r[0].role || "admin"
-  } catch (e) {
-    if (!/column .*role/i.test((e as Error)?.message || "")) throw e
-    // Before migration 61 every teammate had full access, which is what "admin" means after it.
-    const r = await q(`SELECT 1 FROM team_members WHERE owner_id=$1 AND member_id=$2`, [accountId, memberId])
-    return r.length ? "admin" : null
-  }
-}
-
 /** Checks a presented token. Returns null for anything that is not a live, matching token (never says why to the caller). */
 export async function authenticateToken(q: QueryFn, presented: string, nowMs = Date.now()): Promise<TokenAuth | null> {
   if (!looksLikeToken(presented)) return null
@@ -71,7 +60,10 @@ export async function authenticateToken(q: QueryFn, presented: string, nowMs = D
   if (row.expires_at && new Date(row.expires_at).getTime() <= nowMs) return null
   const memberRole = await memberRoleOf(q, row.account_id, row.created_by)
   if (!memberRole) return null // teammate was removed from the workspace: their tokens die with their access
-  return { tokenId: row.id, accountId: row.account_id, createdBy: row.created_by, scopes: normalizeScopes(row.scopes), memberRole }
+  // A token never does more than its creator's role allows (viewer -> read only, agent -> nothing).
+  const scopes = effectiveTokenScopes(memberRole, normalizeScopes(row.scopes))
+  if (scopes.length === 0) return null
+  return { tokenId: row.id, accountId: row.account_id, createdBy: row.created_by, scopes, memberRole }
 }
 
 /**

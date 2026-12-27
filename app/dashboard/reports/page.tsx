@@ -63,6 +63,8 @@ export default function ReportsPage() {
       <div>
         <h1 className="text-2xl font-bold">Growth & client reports</h1>
         <p className="text-sm text-muted-foreground">Follower growth plus a read-only link you can send to clients.</p>
+        {/* Printable month-by-month report (app/dashboard/reports/monthly/page.tsx). */}
+        <a href="/dashboard/reports/monthly" className="mt-2 inline-flex text-sm font-semibold text-brand hover:underline">Monthly client report (print or CSV) →</a>
       </div>
 
       <Card>

@@ -6,6 +6,7 @@ import { siteBase } from "@/lib/links/core"
 import { hasAvatarColumn, hasBannerColumn } from "@/lib/shop/schema"
 import { userMediaPrefix } from "@/lib/shop/media"
 import { MAX_BIO, MAX_DISPLAY_NAME, cleanText, normalizeHandle, shopUrl } from "@/lib/shop/core"
+import { requireRole } from "@/lib/roles/require-role"
 
 const PutSchema = z.object({
   published: z.boolean(),
@@ -50,6 +51,8 @@ export async function GET(request: NextRequest) {
 }
 
 export async function PUT(request: NextRequest) {
+  const role = await requireRole(request, "content.write") // agency roles (lib/roles/matrix.ts)
+  if (!role.ok) return role.res
   const userId = getSessionUserId(request)
   if (!userId) return unauthorized()
   const parsed = PutSchema.safeParse(await request.json().catch(() => null))

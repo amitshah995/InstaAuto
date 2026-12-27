@@ -4,6 +4,7 @@ import { rawQuery } from "@/lib/supabase-server"
 import { getSessionUserId } from "@/lib/auth"
 import { getSiteUrl } from "@/lib/site"
 import { getFollowerSeries, getReportStats, makeReportSlug, recordFollowerSnapshot } from "@/lib/reports"
+import { requireRole } from "@/lib/roles/require-role"
 
 export async function GET(request: NextRequest) {
   const userId = getSessionUserId(request)
@@ -33,6 +34,8 @@ export async function GET(request: NextRequest) {
 const Body = z.object({ enabled: z.boolean().optional(), title: z.string().trim().max(80).optional() })
 
 export async function POST(request: NextRequest) {
+  const role = await requireRole(request, "settings.manage") // agency roles (lib/roles/matrix.ts)
+  if (!role.ok) return role.res
   const userId = getSessionUserId(request)
   if (!userId) return NextResponse.json({ error: "Not authenticated" }, { status: 401 })
   const parsed = Body.safeParse(await request.json().catch(() => ({})))

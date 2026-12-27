@@ -4,6 +4,7 @@ import { getSupabaseServerClient } from "@/lib/supabase-server"
 import { authorizeUser, isEnforced } from "@/lib/auth"
 import { sanitizeResponseContent } from "@/lib/automations/sanitize"
 import { isValidRefCode, normalizeRefCode } from "@/lib/automations/referral"
+import { requireRole } from "@/lib/roles/require-role"
 
 /**
  * Checks a "ref" rule before it is saved. Called by POST and PUT below. Ref rules answer ig.me links, which only open DMs,
@@ -46,6 +47,8 @@ export async function GET(request: NextRequest) {
 }
 
 export async function POST(request: NextRequest) {
+  const role = await requireRole(request, "automations.write") // agency roles (lib/roles/matrix.ts)
+  if (!role.ok) return role.res
   try {
     const { userId: claimedUserId, name, trigger_source, trigger_type, trigger_value, content, specific_media_id } = await request.json()
 
@@ -101,6 +104,8 @@ export async function POST(request: NextRequest) {
 }
 
 export async function DELETE(request: NextRequest) {
+  const role = await requireRole(request, "automations.write") // agency roles (lib/roles/matrix.ts)
+  if (!role.ok) return role.res
   try {
     const id = request.nextUrl.searchParams.get("id")
     if (!id) return NextResponse.json({ error: "Missing id" }, { status: 400 })
@@ -118,6 +123,8 @@ export async function DELETE(request: NextRequest) {
 }
 
 export async function PUT(request: NextRequest) {
+  const role = await requireRole(request, "automations.write") // agency roles (lib/roles/matrix.ts)
+  if (!role.ok) return role.res
   try {
     const { id, userId: claimedUserId, name, trigger_source, trigger_type, trigger_value, content, specific_media_id } = await request.json()
 

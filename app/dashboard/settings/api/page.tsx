@@ -64,6 +64,8 @@ export default function ApiSettingsPage() {
   const [busy, setBusy] = useState(false)
   const [fresh, setFresh] = useState<string | null>(null)
   const [origin, setOrigin] = useState("")
+  // From the server: false for viewers (agency roles), who can only make read-only tokens.
+  const [canWriteScope, setCanWriteScope] = useState(true)
 
   useEffect(() => setOrigin(window.location.origin), [])
 
@@ -73,6 +75,7 @@ export default function ApiSettingsPage() {
     if (!res.ok) return setError(d.error || "Could not load tokens")
     setError(null)
     setTokens(d.tokens || [])
+    setCanWriteScope(d.canWrite !== false)
   }, [])
   useEffect(() => {
     load()
@@ -149,10 +152,10 @@ export default function ApiSettingsPage() {
               <input type="radio" name="scope" checked={!write} onChange={() => setWrite(false)} className="mt-1 h-4 w-4 accent-primary" />
               <span><b>Read only</b> — automations, contacts, leads, conversations and analytics.</span>
             </label>
-            <label className="flex items-start gap-2">
+            {canWriteScope && <label className="flex items-start gap-2">
               <input type="radio" name="scope" checked={write} onChange={() => setWrite(true)} className="mt-1 h-4 w-4 accent-primary" />
               <span><b>Read and write</b> — also turn automations on or off, create comment automations (they start switched off) and tag contacts.</span>
-            </label>
+            </label>}
           </fieldset>
 
           {fresh && (

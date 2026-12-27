@@ -14,6 +14,7 @@ import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { UsageMeter } from "@/components/billing/UsageMeter"
 import { formatInr } from "@/lib/billing/plans"
+import { useWorkspaceRole } from "@/hooks/use-workspace-role"
 
 type Plan = { id: string; name: string; priceInrMonthly: number; dmsPerMonth: number; aiRunsPerDay: number; seats: number; highlights: string[] }
 type Status = {
@@ -43,6 +44,8 @@ function loadCheckout(): Promise<boolean> {
 export default function BillingPage() {
   const [st, setSt] = useState<Status | null>(null)
   const [busy, setBusy] = useState<string | null>(null)
+  // Billing is owner-only (agency teammates, even admins, cannot change the client's plan).
+  const team = useWorkspaceRole()
 
   const load = useCallback(() => {
     fetch("/api/billing/status")
@@ -91,6 +94,13 @@ export default function BillingPage() {
     load()
   }
 
+  if (team.loaded && !team.can("billing.manage")) {
+    return (
+      <div className="mx-auto max-w-3xl p-4 sm:p-6">
+        <Card><CardContent className="py-6 text-sm">Only the account owner can see and change billing for this account.</CardContent></Card>
+      </div>
+    )
+  }
   if (!st) {
     return <div className="flex justify-center py-24"><Loader2 className="h-6 w-6 animate-spin" /></div>
   }

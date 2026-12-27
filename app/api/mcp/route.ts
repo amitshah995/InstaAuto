@@ -15,6 +15,7 @@ import { parseBearer } from "@/lib/mcp/tokens"
 import { authenticateToken, consumeRateLimit, RATE_LIMIT_PER_MINUTE } from "@/lib/mcp/token-store"
 import { buildMcpServer } from "@/lib/mcp/server"
 import type { ToolCtx } from "@/lib/mcp/tools"
+import { recordAuditEvent, type AuditAction } from "@/lib/roles/audit-events"
 
 export const runtime = "nodejs"
 export const dynamic = "force-dynamic"
@@ -43,7 +44,13 @@ async function handle(request: Request): Promise<Response> {
     if (!rate.allowed) {
       return jsonRpcError(429, `Rate limit reached (${RATE_LIMIT_PER_MINUTE} requests per minute per token). Try again in a minute.`, { "Retry-After": "60" })
     }
-    ctx = { accountId: auth.accountId, scopes: auth.scopes, actorId: auth.createdBy }
+    ctx = {
+      accountId: auth.accountId,
+      scopes: auth.scopes,
+      actorId: auth.createdBy,
+      audit: (action, target, meta) =>
+        recordAuditEvent(rawQuery, { accountId: auth.accountId, actorId: auth.createdBy, action: action as AuditAction, target, meta: { ...meta, via: "mcp" } }),
+    }
   } catch (e) {
     const msg = (e as Error)?.message || ""
     console.error("[mcp] auth failed:", msg.slice(0, 200))

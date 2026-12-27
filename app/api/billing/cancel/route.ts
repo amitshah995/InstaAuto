@@ -9,8 +9,11 @@ import { rawQuery } from "@/lib/supabase-server"
 import { effectivePlanId } from "@/lib/billing/plans"
 import { RazorpayError, cancelSubscriptionAtCycleEnd } from "@/lib/billing/razorpay"
 import { getSubscription } from "@/lib/billing/usage"
+import { requireRole } from "@/lib/roles/require-role"
 
 export async function POST(request: NextRequest) {
+  const role = await requireRole(request, "billing.manage") // agency roles (lib/roles/matrix.ts)
+  if (!role.ok) return role.res
   const body = await request.json().catch(() => ({}))
   const auth = authorizeUser(request, body?.userId)
   if (!auth.ok) return NextResponse.json({ error: auth.error }, { status: auth.status })

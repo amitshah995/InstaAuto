@@ -18,6 +18,7 @@ import { hasScope, type Scope } from "./tokens.ts"
 import { applyTagChange, cleanTags } from "../contacts/segments.ts"
 import { sanitizeResponseContent } from "../automations/sanitize.ts"
 import type { QueryFn } from "./token-store.ts"
+import { rangeCounts, tolerant } from "../analytics/range-counts.ts"
 
 export interface ToolCtx {
   /** Workspace id from the verified token. First SQL parameter of every statement. */
@@ -44,17 +45,6 @@ const uuid = z.string().uuid()
 const LEAD_STATUSES = ["new", "engaged", "email_lead", "wa_lead", "handoff"] as const
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/
 const MAX_RANGE_DAYS = 366
-
-/** Runs a read that may hit a missing table; returns `fallback` instead of throwing. */
-async function tolerant<T>(fn: () => Promise<T>, fallback: T): Promise<T> {
-  try {
-    return await fn()
-  } catch (e) {
-    const msg = (e as Error)?.message || ""
-    if (/does not exist|relation|column/i.test(msg)) return fallback
-    throw e
-  }
-}
 
 const clip = (s: unknown, n: number) => (typeof s === "string" ? (s.length > n ? s.slice(0, n) + "…" : s) : s ?? null)
 
@@ -290,18 +280,8 @@ export const MCP_TOOLS: ToolDef[] = [
     run: async (ctx, a, q) => {
       const range = parseDateRange(a.from, a.to)
       if ("error" in range) return range
-      const p = [ctx.accountId, range.from, range.to]
-      const win = (col: string) => `${col} >= $2::date AND ${col} < $3::date + 1`
-      const one = async (sql: string) => Number((await tolerant(() => q(sql, p), [{ n: 0 }]))[0]?.n || 0)
-      const [commentsMatched, dmsSent, dmsFailed, newContacts, newLeads, linkClicks] = await Promise.all([
-        one(`SELECT COUNT(*)::int AS n FROM automation_runs WHERE user_id=$1 AND event_type='comment' AND matched AND ${win("created_at")}`),
-        one(`SELECT COUNT(*)::int AS n FROM automation_runs WHERE user_id=$1 AND action_status='sent' AND ${win("created_at")}`),
-        one(`SELECT COUNT(*)::int AS n FROM automation_runs WHERE user_id=$1 AND action_status='failed' AND ${win("created_at")}`),
-        one(`SELECT COUNT(*)::int AS n FROM contacts WHERE user_id=$1 AND ${win("created_at")}`),
-        one(`SELECT COUNT(*)::int AS n FROM contacts WHERE user_id=$1 AND lead_status IS NOT NULL AND ${win("lead_updated_at")}`),
-        one(`SELECT COUNT(c.id)::int AS n FROM link_clicks c JOIN links l ON l.id=c.link_id WHERE l.user_id=$1 AND c.is_bot=FALSE AND ${win("c.clicked_at")}`),
-      ])
-      return { from: range.from, to: range.to, commentsMatched, dmsSent, dmsFailed, newContacts, newLeads, linkClicks }
+      const counts = await rangeCounts(q, ctx.accountId, range.from, range.to)
+      return { from: range.from, to: range.to, ...counts }
     },
   },
 ]

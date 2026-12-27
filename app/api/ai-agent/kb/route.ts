@@ -11,6 +11,7 @@ import { type NextRequest, NextResponse } from "next/server"
 import { agentUser, failure, rateAllowed, readJsonLimited, tooBigResponse, tooManyResponse } from "@/lib/agent/api"
 import { addDocument, hasEmbeddingKey, importWebsite, ragEnabled, ragStore } from "@/lib/agent/rag/service"
 import { MAX_SOURCE_CHARS } from "@/lib/agent/rag/chunk"
+import { requireRole } from "@/lib/roles/require-role"
 
 const MAX_SOURCES = 100
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
@@ -27,6 +28,8 @@ export async function GET(request: NextRequest) {
 }
 
 export async function POST(request: NextRequest) {
+  const role = await requireRole(request, "ai_agent.write") // agency roles (lib/roles/matrix.ts)
+  if (!role.ok) return role.res
   const read = await readJsonLimited(request, 700_000)
   if (read.tooBig) return tooBigResponse()
   const body = read.body
@@ -59,6 +62,8 @@ export async function POST(request: NextRequest) {
 }
 
 export async function DELETE(request: NextRequest) {
+  const role = await requireRole(request, "ai_agent.write") // agency roles (lib/roles/matrix.ts)
+  if (!role.ok) return role.res
   const u = agentUser(request)
   if (!u.ok) return u.res
   const id = request.nextUrl.searchParams.get("id") || ""

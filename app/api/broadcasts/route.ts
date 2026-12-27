@@ -5,6 +5,7 @@ import { getSessionUserId } from "@/lib/auth"
 import { SegmentSchema, matchesSegment } from "@/lib/contacts/segments"
 import { MAX_TEXT, personalize, splitRecipients, type Recipient } from "@/lib/broadcast/eligibility"
 import { sendSteps } from "@/lib/messaging/send-steps"
+import { requireRole } from "@/lib/roles/require-role"
 
 export const maxDuration = 60
 
@@ -20,6 +21,8 @@ const BodySchema = z.object({
  * dryRun=false -> sends to contacts who messaged you in the last 24 hours (Instagram rule), max 100 per call.
  */
 export async function POST(request: NextRequest) {
+  const role = await requireRole(request, "broadcasts.send") // agency roles (lib/roles/matrix.ts)
+  if (!role.ok) return role.res
   try {
     const userId = getSessionUserId(request)
     if (!userId) return NextResponse.json({ error: "Not authenticated" }, { status: 401 })

@@ -14,6 +14,7 @@ import { checkWebhookUrl } from "@/lib/webhooks/ssrf"
 import { MAX_ENDPOINTS_PER_USER, WEBHOOK_EVENTS, WEBHOOK_PRESETS, isWebhookEvent, maskSecret, newSecret } from "@/lib/webhooks/policy"
 import { storeSecret } from "@/lib/webhooks/events"
 import { decryptToken } from "@/lib/token-crypto"
+import { requireRole } from "@/lib/roles/require-role"
 
 const NOT_SETUP = { error: "Webhooks are not set up yet (run migration 28)." }
 
@@ -43,6 +44,8 @@ export async function GET(request: NextRequest) {
 }
 
 export async function POST(request: NextRequest) {
+  const role = await requireRole(request, "settings.manage") // agency roles (lib/roles/matrix.ts)
+  if (!role.ok) return role.res
   const body = await request.json().catch(() => ({}))
   const auth = authorizeUser(request, body?.userId)
   if (!auth.ok) return NextResponse.json({ error: auth.error }, { status: auth.status })
@@ -71,6 +74,8 @@ export async function POST(request: NextRequest) {
 }
 
 export async function PATCH(request: NextRequest) {
+  const role = await requireRole(request, "settings.manage") // agency roles (lib/roles/matrix.ts)
+  if (!role.ok) return role.res
   const body = await request.json().catch(() => ({}))
   const auth = authorizeUser(request, body?.userId)
   if (!auth.ok) return NextResponse.json({ error: auth.error }, { status: auth.status })
@@ -98,6 +103,8 @@ export async function PATCH(request: NextRequest) {
 }
 
 export async function DELETE(request: NextRequest) {
+  const role = await requireRole(request, "settings.manage") // agency roles (lib/roles/matrix.ts)
+  if (!role.ok) return role.res
   const auth = authorizeUser(request, request.nextUrl.searchParams.get("userId"))
   if (!auth.ok) return NextResponse.json({ error: auth.error }, { status: auth.status })
   const id = Number(request.nextUrl.searchParams.get("id"))

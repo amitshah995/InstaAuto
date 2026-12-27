@@ -25,6 +25,8 @@ import { usePathname } from "next/navigation"
 import { useTheme } from "next-themes"
 import { CelraLogo } from "@/components/ui/celra-logo"
 import { INSTAGRAM_AUTH_URL } from "@/lib/instagram-auth"
+import { useWorkspaceRole } from "@/hooks/use-workspace-role"
+import type { Permission } from "@/lib/roles/matrix"
 
 interface TopNavbarProps {
   username?: string
@@ -33,21 +35,23 @@ interface TopNavbarProps {
   isConnected?: boolean
 }
 
-type NavEntry = { href: string; icon: React.ReactNode; label: string; exact?: boolean; also?: string[]; badge?: string }
+/** `perm`: agency role needed to see the entry (lib/roles/matrix.ts); `agency`: only for people with client workspaces. */
+type NavEntry = { href: string; icon: React.ReactNode; label: string; exact?: boolean; also?: string[]; badge?: string; perm?: Permission; agency?: boolean }
 
 const navItems: NavEntry[] = [
-  { href: "/dashboard", icon: <Zap className="w-4 h-4" />, label: "Home", exact: true },
-  { href: "/dashboard/automations", icon: <Zap className="w-4 h-4" />, label: "Automations" },
-  { href: "/dashboard/inbox", icon: <MessageSquare className="w-4 h-4" />, label: "Inbox" },
-  { href: "/dashboard/ai-agent", icon: <Bot className="w-4 h-4" />, label: "AI Sales Agent", badge: "New" },
-  { href: "/dashboard/contacts", icon: <Users className="w-4 h-4" />, label: "Contacts" },
-  { href: "/dashboard/links", icon: <Link2 className="w-4 h-4" />, label: "Links" },
-  { href: "/dashboard/studio", icon: <Clapperboard className="w-4 h-4" />, label: "Studio" },
-  { href: "/dashboard/analytics", icon: <BarChart3 className="w-4 h-4" />, label: "Analytics" },
-  { href: "/dashboard/reports", icon: <BarChart3 className="w-4 h-4" />, label: "Reports" },
+  { href: "/dashboard", icon: <Zap className="w-4 h-4" />, label: "Home", exact: true, perm: "dashboard.read" },
+  { href: "/dashboard/automations", icon: <Zap className="w-4 h-4" />, label: "Automations", perm: "dashboard.read" },
+  { href: "/dashboard/inbox", icon: <MessageSquare className="w-4 h-4" />, label: "Inbox", perm: "inbox.read" },
+  { href: "/dashboard/ai-agent", icon: <Bot className="w-4 h-4" />, label: "AI Sales Agent", badge: "New", perm: "dashboard.read" },
+  { href: "/dashboard/contacts", icon: <Users className="w-4 h-4" />, label: "Contacts", perm: "dashboard.read" },
+  { href: "/dashboard/links", icon: <Link2 className="w-4 h-4" />, label: "Links", perm: "dashboard.read" },
+  { href: "/dashboard/studio", icon: <Clapperboard className="w-4 h-4" />, label: "Studio", perm: "dashboard.read" },
+  { href: "/dashboard/analytics", icon: <BarChart3 className="w-4 h-4" />, label: "Analytics", perm: "dashboard.read" },
+  { href: "/dashboard/reports", icon: <BarChart3 className="w-4 h-4" />, label: "Reports", perm: "dashboard.read" },
   { href: "/instagram-audit", icon: <ClipboardCheck className="w-4 h-4" />, label: "Audit", also: ["/audit"] },
   { href: "/tools", icon: <Wrench className="w-4 h-4" />, label: "Tools" },
-  { href: "/dashboard/billing", icon: <CreditCard className="w-4 h-4" />, label: "Billing" },
+  { href: "/dashboard/clients", icon: <Users className="w-4 h-4" />, label: "Clients", agency: true },
+  { href: "/dashboard/billing", icon: <CreditCard className="w-4 h-4" />, label: "Billing", perm: "billing.manage" },
   { href: "/dashboard/settings", icon: <Settings className="w-4 h-4" />, label: "Settings" },
 ]
 
@@ -58,6 +62,10 @@ export function TopNavbar({ username = "User", profilePictureUrl, onLogout, isCo
   const [mobileMenuOpen, setMobileMenuOpen] = React.useState(false)
 
   React.useEffect(() => { setMounted(true) }, [])
+
+  const team = useWorkspaceRole()
+  // Hide entries the current role cannot use (cosmetic: the API enforces roles). "Clients" only for agency users.
+  const visibleItems = navItems.filter((i) => (!i.perm || team.can(i.perm)) && (!i.agency || team.workspaces > 0 || team.acting))
 
   const isActive = (item: NavEntry) => {
     if (item.exact) return pathname === item.href
@@ -77,7 +85,7 @@ export function TopNavbar({ username = "User", profilePictureUrl, onLogout, isCo
         <div className="hidden md:flex items-center gap-0.5 flex-1">
           {isConnected ? (
             <>
-              {navItems.map((item) => (
+              {visibleItems.map((item) => (
                 <Link
                   key={item.href}
                   href={item.href}
@@ -168,7 +176,7 @@ export function TopNavbar({ username = "User", profilePictureUrl, onLogout, isCo
       {mobileMenuOpen && (
         <div className="md:hidden fixed inset-x-0 top-14 z-40 bg-card border-b border-border shadow-lg animate-in fade-in slide-in-from-top-2 duration-200">
           <div className="flex flex-col p-2 gap-0.5">
-            {navItems.map((item) => (
+            {visibleItems.map((item) => (
               <Link
                 key={item.href}
                 href={item.href}

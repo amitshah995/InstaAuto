@@ -8,6 +8,7 @@ import { rawQuery } from "@/lib/supabase-server"
 import { agentUser, failure } from "@/lib/agent/api"
 import { createAgentStore, sanitizeKnowledgeInput } from "@/lib/agent/store"
 import { reindexReel, removeReel } from "@/lib/agent/rag/service"
+import { requireRole } from "@/lib/roles/require-role"
 
 export async function GET(request: NextRequest) {
   const u = agentUser(request)
@@ -20,6 +21,8 @@ export async function GET(request: NextRequest) {
 }
 
 export async function PUT(request: NextRequest) {
+  const role = await requireRole(request, "ai_agent.write") // agency roles (lib/roles/matrix.ts)
+  if (!role.ok) return role.res
   const body = await request.json().catch(() => ({}))
   const u = agentUser(request, body?.userId)
   if (!u.ok) return u.res
@@ -44,6 +47,8 @@ export async function PUT(request: NextRequest) {
 }
 
 export async function DELETE(request: NextRequest) {
+  const role = await requireRole(request, "ai_agent.write") // agency roles (lib/roles/matrix.ts)
+  if (!role.ok) return role.res
   const u = agentUser(request)
   if (!u.ok) return u.res
   const mediaId = request.nextUrl.searchParams.get("mediaId") || ""

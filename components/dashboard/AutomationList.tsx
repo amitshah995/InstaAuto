@@ -9,6 +9,8 @@ import type { Automation } from "@/lib/types"
 import { isNextPostPending } from "@/lib/automations/comment-scope"
 import { RefLinkField } from "@/components/dashboard/RefLinkField"
 import { EditRuleModal } from "@/components/dashboard/EditRuleModal"
+import { AutomationToggle } from "@/components/dashboard/AutomationToggle"
+import { useWorkspaceRole } from "@/hooks/use-workspace-role"
 
 interface AutomationListProps {
   automations: Automation[]
@@ -142,6 +144,8 @@ function RuleCard({ rule, onDelete, onEdit, index, isSpecific, mediaUrl, router,
 }) {
   const [confirming, setConfirming] = useState(false)
   const [showLink, setShowLink] = useState(false)
+  // Agency roles: viewers/agents see the rule but not the edit, builder and delete buttons (the API refuses them too).
+  const canEdit = useWorkspaceRole().can("automations.write")
   const keywords = rule.trigger_value.split(",").map(k => k.trim()).filter(Boolean)
   const isCard = !!rule.response_content?.card
   const cardCount = Array.isArray(rule.response_content?.cards) ? rule.response_content.cards.length : 0
@@ -186,7 +190,8 @@ function RuleCard({ rule, onDelete, onEdit, index, isSpecific, mediaUrl, router,
               </div>
             ) : (
               <div className="flex items-center gap-1 opacity-90 group-hover:opacity-100 transition-all duration-200">
-                {onEdit && (
+                <AutomationToggle id={rule.id} active={rule.is_active !== false} />
+                {canEdit && onEdit && (
                   <Button
                     variant="ghost"
                     size="icon"
@@ -208,6 +213,7 @@ function RuleCard({ rule, onDelete, onEdit, index, isSpecific, mediaUrl, router,
                     <Eye className="w-3.5 h-3.5" />
                   </Button>
                 )}
+                {canEdit && (<>
                 <Button
                   variant="ghost"
                   size="icon"
@@ -226,6 +232,7 @@ function RuleCard({ rule, onDelete, onEdit, index, isSpecific, mediaUrl, router,
                 >
                   <Trash2 className="w-3.5 h-3.5" />
                 </Button>
+                </>)}
               </div>
             )}
           </div>

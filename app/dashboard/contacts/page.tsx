@@ -8,6 +8,7 @@ import { Button } from "@/components/ui/button"
 import { Loader2, Users, Search, Download, Mail, Phone, User, Tag, X } from "lucide-react"
 import { BroadcastPanel } from "@/components/contacts/broadcast-panel"
 import { allTags, cleanTag, cleanTags, matchesSegment, type Segment } from "@/lib/contacts/segments"
+import { useWorkspaceRole } from "@/hooks/use-workspace-role"
 
 interface Contact {
   id: string
@@ -24,6 +25,8 @@ type Quick = "all" | "email" | "phone" | "week"
 
 export default function ContactsPage() {
   const { userId, isLoading: isSessionLoading } = useInstagramSession()
+  // Agency roles: only owner/admin/editor can tag contacts (the API enforces it too).
+  const canWrite = useWorkspaceRole().can("contacts.write")
   const [contacts, setContacts] = useState<Contact[]>([])
   const [loading, setLoading] = useState(true)
   const [search, setSearch] = useState("")
@@ -178,7 +181,7 @@ export default function ContactsPage() {
         </div>
       )}
 
-      {selected.size > 0 && (
+      {selected.size > 0 && canWrite && (
         <div className="flex flex-wrap items-center gap-2 rounded-xl border border-primary/30 bg-primary/5 p-3">
           <span className="text-sm font-bold">{selected.size} selected</span>
           <Input
