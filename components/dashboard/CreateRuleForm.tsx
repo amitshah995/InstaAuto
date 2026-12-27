@@ -69,6 +69,8 @@ export function CreateRuleForm({ userId, username, triggerSource, onSuccess, tem
   const [checkFollow, setCheckFollow] = useState(d?.checkFollow ?? false)
   const [oncePerPerson, setOncePerPerson] = useState(false)
   const [publicReply, setPublicReply] = useState(defaultPublicReplyDraft())
+  // Rewind (lib/rewind/*): after creating, also DM people who commented in the last 7 days.
+  const [rewindPast, setRewindPast] = useState(false)
 
   // Media
   const [reels, setReels] = useState<any[]>([])
@@ -265,6 +267,21 @@ export function CreateRuleForm({ userId, username, triggerSource, onSuccess, tem
       toast.dismiss(loadingToast)
       if (res.ok) {
         toast.success("Automation Created! 🎉")
+        // Rewind: start it for the new rule. It only queues messages; they go out gradually (lib/outbound/*).
+        if (rewindPast && triggerSource === 'comment' && commentScope !== 'next') {
+          const created = await res.json().catch(() => null)
+          if (created?.id) {
+            const rw = await fetch("/api/automations/rewind", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ userId, automationId: created.id }),
+            }).catch(() => null)
+            const rwBody = rw ? await rw.json().catch(() => ({})) : {}
+            if (rw?.ok) toast.success("Rewind started", { description: rwBody?.label || "Past commenters will get your DM gradually." })
+            else toast.error("Rewind did not start", { description: typeof rwBody?.error === "string" ? rwBody.error : "You can start it later from the automation list." })
+          }
+        }
+        setRewindPast(false)
         // Reset everything
         setStep(1)
         setName("")
@@ -822,6 +839,24 @@ export function CreateRuleForm({ userId, username, triggerSource, onSuccess, tem
       )}
 
       {triggerSource === 'comment' && <PublicReplyField value={publicReply} onChange={setPublicReply} />}
+
+      {/* Rewind: past commenters (last 7 days). Not for "next post" rules, which have no comments yet. */}
+      {triggerSource === 'comment' && commentScope !== 'next' && (
+        <label className="w-full p-4 rounded-xl border border-border hover:border-muted-foreground/30 hover:bg-secondary transition-all flex items-start gap-3 cursor-pointer">
+          <input
+            type="checkbox"
+            checked={rewindPast}
+            onChange={(e) => setRewindPast(e.target.checked)}
+            className="mt-1 h-4 w-4 accent-primary cursor-pointer"
+          />
+          <div className="text-left flex-1">
+            <p className="text-sm font-bold text-foreground">Also send to people who already commented in the last 7 days</p>
+            <p className="text-[11px] text-muted-foreground">
+              Instagram allows one private reply per comment within 7 days. Matching comments get your DM once, sent gradually to keep your account safe. Up to 500 people.
+            </p>
+          </div>
+        </label>
+      )}
 
       {/* Summary card */}
       <div className="p-4 rounded-xl bg-secondary/30 border border-border space-y-3">

@@ -1,6 +1,7 @@
 import { type NextRequest, NextResponse } from "next/server"
 import { isServiceAuthorized } from "@/lib/security/service-auth"
 import { processOutbound } from "@/lib/outbound/worker"
+import { advanceRewindRuns } from "@/lib/rewind/runner"
 
 export const maxDuration = 60
 
@@ -15,8 +16,10 @@ export const maxDuration = 60
 export async function GET(request: NextRequest) {
   if (!isServiceAuthorized(request.headers)) return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
   try {
-    const outbound = await processOutbound()
-    return NextResponse.json({ outbound })
+    // Scan first (it only queues), then send: a fresh Rewind page goes out in the same call when there is budget.
+    const rewind = await advanceRewindRuns().catch((e) => ({ error: String(e?.message || e) }))
+    const outbound = await processOutbound({ budgetMs: 30_000 })
+    return NextResponse.json({ outbound, rewind })
   } catch (e: any) {
     console.error("[outbound] run failed:", e?.message)
     return NextResponse.json({ error: "Outbound worker failed" }, { status: 500 })

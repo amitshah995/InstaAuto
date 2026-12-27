@@ -72,6 +72,12 @@ test("thread owner, ad window and rewind columns exist after migrations", { skip
   const cols = (await q(`SELECT column_name FROM information_schema.columns WHERE table_name='conversations'`)).map((r) => r.column_name)
   for (const c of ["thread_owner", "thread_owner_source", "handoff_reason"]) assert.ok(cols.includes(c), c)
   const tables = (await q(`SELECT table_name FROM information_schema.tables WHERE table_schema='public'`)).map((r) => r.table_name)
-  for (const t of ["outbound_queue", "outbound_buckets"]) assert.ok(tables.includes(t), t)
+  for (const t of ["outbound_queue", "outbound_buckets", "rewind_runs"]) assert.ok(tables.includes(t), t)
+  // Only one running Rewind per automation.
+  const ins = `INSERT INTO rewind_runs (user_id, automation_id, since) VALUES (1, 'a1', now())`
+  await q(ins)
+  await assert.rejects(q(ins))
+  await q(`UPDATE rewind_runs SET status='done'`)
+  await q(ins)
   await db.close()
 })
