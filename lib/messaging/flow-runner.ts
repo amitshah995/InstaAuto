@@ -9,6 +9,7 @@ import { releaseDm, reserveAiRun, reserveDm } from "@/lib/billing/usage"
 import { getSupabaseServerClient } from "@/lib/supabase-server"
 import { expandLinksForUser } from "@/lib/links/store"
 import { buildQuickRepliesApi } from "@/lib/messaging/quick-replies"
+import { sendBlockAction } from "@/lib/messaging/flow-blocks"
 
 export type { FlowGraph }
 
@@ -72,6 +73,11 @@ export async function runFlow(
     }
     if (action.kind === "set_variable") {
       if (opts.ctx) await saveContactVariable(await getSupabaseServerClient(), opts.ctx.userId, psid, action.name, action.value)
+      continue
+    }
+    if (action.kind === "payment_link" || action.kind === "document") {
+      // Built from the owner's products / PDFs and sent now (lib/messaging/flow-blocks.ts). Not buildable: skipped.
+      if (opts.ctx && (await sendBlockAction(accessToken, psid, action, { userId: opts.ctx.userId, automationId: opts.automationId ?? null }))) sentTexts.push(action.kind === "payment_link" ? "[Payment link]" : "[Document]")
       continue
     }
 

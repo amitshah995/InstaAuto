@@ -36,6 +36,7 @@ export function useApi<T = any>(url: string) {
 
 const STATUS_STYLE: Record<string, string> = {
   wa_lead: "bg-brand text-brand-foreground",
+  customer: "bg-brand text-brand-foreground",
   email_lead: "bg-accent text-accent-foreground",
   engaged: "bg-secondary text-secondary-foreground",
   new: "bg-secondary text-muted-foreground",
@@ -44,7 +45,7 @@ const STATUS_STYLE: Record<string, string> = {
   ended: "bg-secondary text-muted-foreground",
 }
 export const STATUS_LABEL: Record<string, string> = {
-  wa_lead: "WhatsApp lead", email_lead: "Email lead", engaged: "Engaged", new: "New", handoff: "Handoff", active: "Active", ended: "Ended",
+  wa_lead: "WhatsApp lead", email_lead: "Email lead", engaged: "Engaged", new: "New", handoff: "Handoff", customer: "Paid customer", active: "Active", ended: "Ended",
 }
 
 export function StatusPill({ status }: { status: string }) {

@@ -7,6 +7,7 @@ import { classifyFailure, withRetry, type MetaError } from "@/lib/messaging/retr
 import { describeCards, isSendableElement, normalizeCards, toGenericTemplateMessage } from "@/lib/messaging/cards"
 import { buildQuickRepliesApi } from "@/lib/messaging/quick-replies"
 import { DM_WINDOW_MS, PRIVATE_REPLY_WINDOW_MS, recordFailedSend } from "@/lib/messaging/failed-sends"
+import { buildBlockMessage, isBlockStep, type BuiltBlock } from "@/lib/messaging/blocks"
 
 /**
  * Shared DM sending for the webhook and the scheduled-message cron.
@@ -161,7 +162,17 @@ export async function sendSteps(
     // Carousel cards that Meta would refuse (a title and nothing else) are dropped; if none are left the legacy card is used.
     const carouselCards: any[] = Array.isArray(step.cards) ? normalizeCards({ cards: step.cards }).filter(isSendableElement) : []
     const stepCards: any[] = carouselCards.length > 0 ? carouselCards : step.card ? [step.card] : []
-    if (stepCards.length > 0) {
+    // Payment link / Document blocks are built from owner data at send time (lib/messaging/blocks.ts). Not buildable -> skipped.
+    const block: BuiltBlock | null = isBlockStep(step) ? (ctx ? await buildBlockMessage(step, { userId: ctx.userId, source: "rule" }, psid) : { ok: false, textLog: "[Block]", error: "No account context" }) : null
+    if (block && !block.ok) {
+      results.push({ text: block.textLog, ok: false, error: block.error })
+      allOk = false
+      continue
+    }
+    if (block?.ok) {
+      apiBody.message = block.message
+      textLog = block.textLog
+    } else if (stepCards.length > 0) {
       let payUnavailable = false
       const elements: Record<string, unknown>[] = []
       for (const card of stepCards) {
@@ -225,6 +236,11 @@ export async function sendSteps(
     if (!sent.ok && apiBody.message?.quick_replies && i === 0 && firstRecipient?.comment_id && sent.error?.code === 100) {
       console.warn("[v0] ⚠️ Private reply rejected with quick replies; resending without them")
       delete apiBody.message.quick_replies
+      sent = await postGraphMessage(accessToken, apiBody)
+    }
+    // A document Instagram refuses (file type, size) is resent once as a link button instead.
+    if (!sent.ok && block?.ok && block.fallback && !sent.networkError) {
+      apiBody.message = block.fallback
       sent = await postGraphMessage(accessToken, apiBody)
     }
     if (!sent.ok) {

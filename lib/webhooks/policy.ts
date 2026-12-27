@@ -8,7 +8,7 @@
 import crypto from "node:crypto"
 import { aiSendBodyFromEventData } from "../agent/payload.ts"
 
-export const WEBHOOK_EVENTS = ["lead_captured", "dm_sent", "dm_failed", "comment_matched", "lead.whatsapp_captured", "lead.email_captured"] as const
+export const WEBHOOK_EVENTS = ["lead_captured", "dm_sent", "dm_failed", "comment_matched", "lead.whatsapp_captured", "lead.email_captured", "payment.paid"] as const
 export type WebhookEvent = (typeof WEBHOOK_EVENTS)[number]
 
 // "aisend" = the AI Sales Agent connector: body is AiSend's lead-ingest JSON and the key travels in an x-api-key header.

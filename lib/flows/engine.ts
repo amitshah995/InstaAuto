@@ -13,6 +13,8 @@
  *   remove_tag   { type, tag, next }                // removes a CRM tag from the contact
  *   set_variable { type, name, value, next }        // saves a value on the contact (custom field); value may use {{last_reply}}
  *   ai           { type, instruction, next }        // AI writes one reply from the instruction
+ *   payment_link { type, product_key, next }        // Razorpay payment button for one owner product (lib/messaging/blocks.ts)
+ *   document     { type, doc_key, next }            // one owner-uploaded PDF (lib/messaging/blocks.ts)
  *   condition    { type, branches:[{keyword?, rules?, match?, next}], default_next, wait_for_reply? }
  *     - wait_for_reply absent or true (all flows saved before this feature): pause and wait for the person's next
  *       message, then route on it (branches keep working with just `keyword`).
@@ -34,6 +36,8 @@ export type FlowAction =
   | { kind: "remove_tag"; nodeId: string; tag: string }
   | { kind: "set_variable"; nodeId: string; name: string; value: string }
   | { kind: "ai"; nodeId: string; instruction: string }
+  | { kind: "payment_link"; nodeId: string; productKey: string }
+  | { kind: "document"; nodeId: string; docKey: string }
 
 const MAX_HOPS = 20
 
@@ -113,6 +117,10 @@ export function advance(
       }
     } else if (node.type === "ai") {
       actions.push({ kind: "ai", nodeId, instruction: node.instruction || "" })
+    } else if (node.type === "payment_link") {
+      if (typeof node.product_key === "string" && node.product_key) actions.push({ kind: "payment_link", nodeId, productKey: node.product_key })
+    } else if (node.type === "document") {
+      if (typeof node.doc_key === "string" && node.doc_key) actions.push({ kind: "document", nodeId, docKey: node.doc_key })
     } else {
       return done(null) // unknown node type: stop safely
     }
@@ -177,6 +185,10 @@ export function simulate(flow: FlowGraph, replies: string[], opts: SimOptions = 
       } else if (a.kind === "ai") {
         lines.push({ from: "system", text: "AI reply (written live for each follower)" })
         lines.push({ from: "bot", text: `✨ AI reply based on: "${a.instruction.slice(0, 80)}"` })
+      } else if (a.kind === "payment_link") {
+        lines.push({ from: "bot", text: `[Payment link: ${a.productKey}] (a Razorpay link is made for each person)` })
+      } else if (a.kind === "document") {
+        lines.push({ from: "bot", text: `[Document: ${a.docKey}]` })
       } else if (a.kind === "remove_tag") {
         if (a.tag && !removedTags.includes(a.tag)) removedTags.push(a.tag)
         lines.push({ from: "system", text: `Tag removed: #${a.tag}` })
