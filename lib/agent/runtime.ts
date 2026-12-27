@@ -18,7 +18,39 @@ import { createAgentStore, type AgentSettings } from "./store.ts"
 import { applyLeadEvent, isLeadStatus, type LeadEvent, type LeadStatus } from "./scoring.ts"
 import { LEAD_EVENT_EMAIL, LEAD_EVENT_WHATSAPP, buildLeadEventData, leadEventId } from "./payload.ts"
 import { slideWindow } from "./rate.ts"
+import { retrieverFor } from "./rag/service.ts"
 import type { AgentContext, AgentState, Effect, HistoryItem } from "./types.ts"
+import { goalsStore } from "./goals-db.ts"
+import { followupDueAt, goalStatusFor, mergeGoalStatus, type GoalConfig } from "./goals.ts"
+import { sendGoalEffects } from "./goal-actions.ts"
+import { recordKnowledgeGapFromTurn } from "./gaps-db.ts"
+import { paymentsStore } from "@/lib/payments/service"
+import { ownerPaymentLinksEnabled } from "@/lib/payments/owner-link"
+import { documentsStore } from "@/lib/documents/service"
+
+/**
+ * Goal + products/PDFs for one Reel (migrations 50-52). Any failure (tables not created yet) falls back to the old
+ * behaviour: no goal tools, WhatsApp consent as before. Products are offered only when payment links can really be sent.
+ */
+async function loadGoalContext(userId: string | number, mediaId: string | null): Promise<{ goal?: GoalConfig; salesOptions?: AgentContext["salesOptions"] }> {
+  let goal: GoalConfig | undefined
+  try {
+    goal = await goalsStore().goalFor(userId, mediaId)
+  } catch {
+    return {}
+  }
+  let products: { key: string; name: string; amountPaise: number }[] = []
+  let documents: { key: string; title: string }[] = []
+  try {
+    if (ownerPaymentLinksEnabled() && (await paymentsStore().getPublicSettings(userId)).keysSet) {
+      products = (await paymentsStore().listProducts(userId, true)).map((p) => ({ key: p.key, name: p.name, amountPaise: p.amountPaise }))
+    }
+  } catch { /* payments not set up */ }
+  try {
+    documents = (await documentsStore().list(userId, true)).map((d) => ({ key: d.key, title: d.title }))
+  } catch { /* documents not set up */ }
+  return { goal, salesOptions: { products, documents } }
+}
 
 export const agentStore = () => createAgentStore(rawQuery)
 
@@ -38,7 +70,7 @@ export async function llmGate(userId: string | number): Promise<{ ok: true } | {
 /** Loads the knowledge for one Reel plus account settings into an AgentContext. Null knowledge means "use the business context". */
 export async function buildContext(user: any, mediaId: string | null): Promise<{ ctx: AgentContext; settings: AgentSettings }> {
   const store = agentStore()
-  const [knowledge, settings] = await Promise.all([mediaId ? store.getKnowledge(user.id, mediaId) : Promise.resolve(null), store.getSettings(user.id)])
+  const [knowledge, settings, goalCtx] = await Promise.all([mediaId ? store.getKnowledge(user.id, mediaId) : Promise.resolve(null), store.getSettings(user.id), loadGoalContext(user.id, mediaId)])
   const ctx: AgentContext = {
     businessName: String(user.username || "the business"),
     businessContext: typeof user.ai_context === "string" && user.ai_context.trim() ? user.ai_context : null,
@@ -47,6 +79,7 @@ export async function buildContext(user: any, mediaId: string | null): Promise<{
     language: settings.language,
     handoffRules: settings.handoffRules,
     allowedUrls: [],
+    ...goalCtx,
   }
   ctx.allowedUrls = allowedUrlsFor(ctx)
   return { ctx, settings }
@@ -76,6 +109,11 @@ export async function commitAgentStart(user: any, senderId: string, mediaId: str
   try {
     const store = agentStore()
     await store.startConversation(user.id, senderId, mediaId, newAgentState())
+    // Remember which goal this conversation pursues (Overview conversion) and reset the one follow-up.
+    try {
+      const g = await goalsStore().goalFor(user.id, mediaId)
+      await goalsStore().startGoal(user.id, senderId, g.goal)
+    } catch { /* migration 52 not run */ }
     const existing = await store.getContact(user.id, senderId)
     if (!isLeadStatus(existing?.lead_status)) await store.applyLead(user.id, senderId, { status: "new", score: 0, mediaId })
   } catch (e) {
@@ -156,7 +194,8 @@ export async function handleAgentDm(user: any, conv: { id: string | number } | n
       await store.applyLead(user.id, senderId, { ...n, mediaId: ac.mediaId })
     }
 
-    const turn: TurnResult = await runTurn({ ctx, state: ac.state, history, userText: text, now: new Date() })
+    // Retrieval is scoped to this Reel (only while its knowledge is active) plus business-wide documents.
+    const turn: TurnResult = await runTurn({ ctx, state: ac.state, history, userText: text, now: new Date(), retrieve: retrieverFor(user.id, ctx.knowledge ? ac.mediaId : null) })
     // Compare-and-set BEFORE sending: if another request already handled this conversation turn, drop this one.
     const saved = await store.saveConversation(user.id, senderId, ac.version, turn.state)
     if (!saved) return { handled: true, status: "skipped", note: "Conversation advanced by another request" }
@@ -180,6 +219,13 @@ export async function handleAgentDm(user: any, conv: { id: string | number } | n
         ).catch(() => {})
       }
     }
+    // Goal actions (payment button, PDF, booking page) go out after the reply, only if the reply itself was delivered.
+    let goalSends = { sent: 0, failed: 0 }
+    if (status === "sent" && turn.effects.some((e) => e.type === "send_block" || e.type === "send_booking_link")) {
+      goalSends = await sendGoalEffects(user, senderId, turn.effects, { mediaId: ac.mediaId || null, bookingUrl: ctx.goal?.bookingUrl ?? null })
+      if (goalSends.failed) note = `${note ? `${note}; ` : ""}${goalSends.failed} goal action(s) not sent`
+    }
+    await afterTurnBookkeeping(user, senderId, ac.mediaId, ctx, turn, { delivered: status === "sent", conv, handoff, userText: text })
     // Handoff: silence every bot for this person (the Inbox shows the chat as human-handled).
     if (handoff) await rawQuery(`UPDATE conversations SET human_handled = TRUE WHERE user_id = $1 AND recipient_id = $2`, [user.id, senderId]).catch(() => {})
     return { handled: true, status, note, handoff }
@@ -187,6 +233,37 @@ export async function handleAgentDm(user: any, conv: { id: string | number } | n
     console.error("[agent] DM handling failed:", (e as Error)?.message)
     return { handled: true, status: "failed", note: "Agent error" }
   }
+}
+
+/**
+ * After a live turn: goal status from facts (code, not the model), the knowledge-gap log and the one follow-up schedule.
+ * Best effort: a failure here never changes what was sent. Called only by handleAgentDm.
+ */
+async function afterTurnBookkeeping(user: any, igsid: string, mediaId: string, ctx: AgentContext, turn: TurnResult, p: { delivered: boolean; conv: any; handoff: boolean; userText: string }) {
+  const gs = goalsStore()
+  try {
+    if (ctx.goal) {
+      const next = goalStatusFor(ctx.goal.goal, turn.state)
+      const cur = await gs.getGoalStatus(user.id, igsid)
+      const merged = mergeGoalStatus(cur, next)
+      if (merged !== cur) await gs.updateGoalStatus(user.id, igsid, merged)
+    }
+  } catch { /* migration 52 not run */ }
+  // "Unanswered questions": stored PII-scrubbed, grouped per Reel (lib/agent/gaps.ts).
+  await recordKnowledgeGapFromTurn(user.id, mediaId || null, p.userText, turn)
+  try {
+    const settings = await gs.getSettings(user.id)
+    const reached = ctx.goal ? goalStatusFor(ctx.goal.goal, turn.state) === "reached" : false
+    if (!p.delivered || p.handoff || turn.state.status !== "active" || reached || !settings.followupEnabled) {
+      await gs.clearFollowup(user.id, igsid)
+      return
+    }
+    // The person just wrote, so the 24h window started now (or at their last message, as stored on the conversation).
+    const lastInbound = p.conv?.last_inbound_at ? Date.parse(p.conv.last_inbound_at) : Date.now()
+    const due = followupDueAt(Date.now(), Number.isFinite(lastInbound) ? lastInbound : Date.now(), settings.followupDelayMin)
+    if (due) await gs.scheduleFollowup(user.id, igsid, new Date(due))
+    else await gs.clearFollowup(user.id, igsid)
+  } catch { /* migration 52 not run */ }
 }
 
 /**
@@ -198,6 +275,6 @@ export async function runSimulation(user: any, mediaId: string | null, state: Ag
   if (!gate.ok) return { ok: false as const, error: gate.reason }
   const { ctx } = await buildContext(user, mediaId)
   if (!ctx.knowledge && !ctx.businessContext) return { ok: false as const, error: "Add Reel knowledge (or business context in Settings) first." }
-  const turn = await runTurn({ ctx, state, history, userText: text, now: new Date() })
+  const turn = await runTurn({ ctx, state, history, userText: text, now: new Date(), retrieve: retrieverFor(user.id, ctx.knowledge ? mediaId : null) })
   return { ok: true as const, turn }
 }
