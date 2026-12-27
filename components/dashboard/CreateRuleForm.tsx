@@ -746,7 +746,7 @@ export function CreateRuleForm({ userId, username, triggerSource, onSuccess, tem
           >
             <Plus className="w-3.5 h-3.5 mr-1" /> Add another message
           </Button>
-          <DmBlocksField value={blocks} onChange={setBlocks} kinds={["payment_link"]} />
+          <DmBlocksField value={blocks} onChange={setBlocks} />
         </div>
       ) : type === "text" ? (
         <div className="space-y-2">
@@ -758,7 +758,7 @@ export function CreateRuleForm({ userId, username, triggerSource, onSuccess, tem
           />
           <p className="text-[10px] text-muted-foreground text-right">{messageText.length}/1000</p>
           <QuickRepliesField value={textChips} onChange={setTextChips} />
-          <DmBlocksField value={blocks} onChange={setBlocks} kinds={["payment_link"]} />
+          <DmBlocksField value={blocks} onChange={setBlocks} />
         </div>
       ) : (
         <CardCarouselEditor cards={cards} onChange={setCards} />

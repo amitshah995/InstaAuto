@@ -13,6 +13,7 @@
  * caller skips it. A dead button is never sent.
  */
 import { createOwnerPaymentLink } from "@/lib/payments/service"
+import { buildDocumentBlock } from "@/lib/documents/service"
 
 export type BlockSource = "rule" | "flow" | "agent"
 export interface BlockCtx { userId: number | string; source: BlockSource; automationId?: string | null; mediaId?: string | null }
@@ -33,6 +34,11 @@ export async function buildBlockMessage(step: any, ctx: BlockCtx, psid: string):
       const r = await createOwnerPaymentLink({ userId: ctx.userId, igsid: psid, productKey: step.product_key, source: ctx.source, automationId: ctx.automationId ?? null, mediaId: ctx.mediaId ?? null, blockId: step.block_id ?? null })
       if (!r.ok) return { ok: false, textLog: "[Payment link]", error: `Payment link not sent: ${r.error}` }
       return { ok: true, message: r.message, textLog: `[Payment link] ${r.product.name}` }
+    }
+    if (step?.type === "document") {
+      const r = await buildDocumentBlock(ctx.userId, step.doc_key)
+      if (!r.ok) return { ok: false, textLog: "[Document]", error: `Document not sent: ${r.error}` }
+      return { ok: true, message: r.message, fallback: r.fallback, textLog: `[Document] ${r.title}` }
     }
   } catch (e) {
     console.error("[blocks] build failed:", (e as Error)?.name)

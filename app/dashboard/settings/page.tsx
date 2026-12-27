@@ -13,6 +13,7 @@ import { Label } from "@/components/ui/label"
 import { TeamPanel } from "@/components/team/TeamPanel"
 import { WebhooksPanel } from "@/components/dashboard/WebhooksPanel"
 import { ProductsPaymentsPanel } from "@/components/payments/ProductsPaymentsPanel"
+import { DocumentsPanel } from "@/components/documents/DocumentsPanel"
 import { BRAND_NAME } from "@/lib/site"
 
 export default function SettingsPage() {
@@ -250,6 +251,8 @@ export default function SettingsPage() {
             <WebhooksPanel />
 
             <ProductsPaymentsPanel />
+
+            <DocumentsPanel />
 
             {/* Instagram Account Identity Card */}
             <Card className={`border-border bg-card/90 backdrop-blur-md shadow-sm overflow-hidden hover:shadow-lg transition-all duration-300 ${isVisible ? 'opacity-100 translate-y-0' : 'opacity-0 translate-y-6'}`} style={{ transitionDelay: isVisible ? '150ms' : '0ms', transitionDuration: '700ms' }}>

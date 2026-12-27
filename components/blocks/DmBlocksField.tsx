@@ -49,7 +49,7 @@ export function BlockKeySelect({ kind, value, onChange }: { kind: BlockKind; val
       </div>
     )
   }
-  const docs: { key: string; title: string }[] = d?.documents || []
+  const docs: { key: string; title: string }[] = (d?.documents || []).filter((x: any) => x.status === "ready")
   return (
     <div className="space-y-1">
       {docs.length > 0 && (
