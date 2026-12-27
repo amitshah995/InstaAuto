@@ -1,15 +1,14 @@
 /**
  * Outbound queue: token buckets, enqueue, and the "send now or queue" decision.
  *
- * Who calls this: app/api/instagram/webhook/route.ts (dispatchSend for comment private replies, story replies and rule
+ * Who calls this: app/api/instagram/webhook/route.ts (paceOrEnqueue before comment private replies, story replies and rule
  * replies), lib/rewind/* (enqueue past commenters, never inline), lib/outbound/worker.ts (takeToken, pauseBucket),
  * app/api/dashboard/outbound-status (getQueueStatus).
  * Why: keeps webhook latency low (send inline while the account has budget) but never bursts: over budget, the send is
  * stored in outbound_queue and /api/cron/outbound sends it when a token is free. Pure rules: lib/outbound/pacing.ts.
- * Fails OPEN: if migration 41 has not run, dispatchSend sends inline exactly like before.
+ * Fails OPEN: if migration 41 has not run, paceOrEnqueue answers "inline" and the webhook sends exactly like before.
  */
 import { rawQuery } from "@/lib/supabase-server"
-import { sendSteps, type SendResult } from "@/lib/messaging/send-steps"
 import { pacingConfig, type BucketKind } from "@/lib/outbound/pacing"
 import { ENQUEUE_SQL, TAKE_TOKEN_SQL } from "@/lib/outbound/sql"
 
@@ -102,20 +101,15 @@ export async function enqueue(j: EnqueueInput): Promise<"queued" | "duplicate"> 
   return rows.length > 0 ? "queued" : "duplicate"
 }
 
-export type DispatchResult =
-  | { mode: "inline"; ok: boolean; results: SendResult[]; scheduled?: boolean }
-  | { mode: "queued" }
-  | { mode: "duplicate" }
-
-export interface DispatchInput {
-  user: { id: number; access_token: string }
+export interface PaceInput {
+  user: { id: number }
   kind: "dm" | "private_reply"
   psid: string
   firstRecipient: Record<string, unknown>
   content: any
   idempotencyKey: string
   expiresAt: Date
-  /** Passed to sendSteps for delayed steps (24h or ad window). */
+  /** Passed to sendSteps by the worker for delayed steps (24h or ad window). */
   windowUntil?: Date
   /** Live comments: Meta allows 100/s and only during the broadcast, so they are never queued. */
   bypassPacing?: boolean
@@ -124,17 +118,16 @@ export interface DispatchInput {
 }
 
 /**
- * The webhook's send: inline when the account has budget (low latency, same behaviour as before), otherwise queued.
- * If the queue cannot be used (migration missing, DB error) it sends inline: a delayed DM is better than a lost one.
+ * The webhook's pacing check, placed right before its existing sendSteps call:
+ *  - "inline": the account has budget (a token was spent) -> the caller sends now, exactly as before (low latency);
+ *  - "queued": over budget -> stored in outbound_queue for the worker; the caller must not send;
+ *  - "duplicate": the same (account, recipient, trigger event) is already queued; the caller must not send.
+ * If the queue cannot be used (migration 41 missing, DB error) it answers "inline": a fast DM beats a lost one.
  */
-export async function dispatchSend(d: DispatchInput): Promise<DispatchResult> {
-  const inline = async (): Promise<DispatchResult> => {
-    const r = await sendSteps(d.user.access_token, d.firstRecipient, d.psid, d.content, { userId: d.user.id, windowUntil: d.windowUntil })
-    return { mode: "inline", ...r }
-  }
-  if (d.bypassPacing) return inline()
+export async function paceOrEnqueue(d: PaceInput): Promise<"inline" | "queued" | "duplicate"> {
+  if (d.bypassPacing) return "inline"
   const token = await takeToken(d.user.id, d.kind)
-  if (token === null || token === true) return inline()
+  if (token === null || token === true) return "inline"
   try {
     const wait = await secondsUntilToken(d.user.id, d.kind)
     const res = await enqueue({
@@ -148,11 +141,11 @@ export async function dispatchSend(d: DispatchInput): Promise<DispatchResult> {
       runAfter: new Date(Date.now() + wait * 1000),
       automationId: d.log?.automationId ?? null,
     })
-    console.log(`[outbound] ${d.kind} for user ${d.user.id} ${res === "queued" ? `queued (next token in ~${wait}s)` : "already queued"}`)
-    return { mode: res }
+    console.log(`[outbound] ${d.kind} for user ${d.user.id} ${res === "queued" ? `queued (next slot in ~${wait}s)` : "already queued"}`)
+    return res
   } catch (e) {
     console.error("[outbound] enqueue failed, sending inline:", (e as Error)?.message)
-    return inline()
+    return "inline"
   }
 }
 

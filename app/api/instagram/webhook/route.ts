@@ -26,7 +26,7 @@ import {
 } from "@/lib/automations/comment-events"
 import { handleThreadSignals } from "@/lib/handover/webhook"
 import { threadBlocked } from "@/lib/handover/store"
-import { dispatchSend } from "@/lib/outbound/queue"
+import { paceOrEnqueue } from "@/lib/outbound/queue"
 import { expiryFor, idempotencyKey, privateReplyKey } from "@/lib/outbound/pacing"
 
 // No default token: a guessable fallback would let anyone subscribe. If this env var is unset, verification fails.
@@ -487,28 +487,34 @@ export async function POST(request: NextRequest) {
               }
             }
 
-            // Private Reply (DM) — one or more sequential steps. Paced per account (lib/outbound/*): inline while there is
-            // budget, otherwise queued for /api/cron/outbound. Live comments are never queued (Meta: during the broadcast only).
-            const liveUntil = isLive ? new Date(Date.now() + LIVE_RETRY_WINDOW_MS) : undefined
-            const dispatched = await dispatchSend({
+            // Pacing (lib/outbound/*): over this account's hourly budget the private reply is queued for /api/cron/outbound
+            // instead of sent now. Live comments are never queued (Meta allows the reply only during the broadcast).
+            const pace = await paceOrEnqueue({
               user,
               kind: "private_reply",
               psid: senderId,
               firstRecipient: { comment_id: commentId },
               content: agentIntro?.ok ? { message: agentIntro.text } : content,
               idempotencyKey: privateReplyKey(user.id, commentId),
-              expiresAt: liveUntil ?? new Date(expiryFor("private_reply", Date.now())),
-              // Live: a failed private reply may only be retried while the broadcast can still be on air.
-              windowUntil: liveUntil,
+              expiresAt: new Date(expiryFor("private_reply", Date.now())),
               bypassPacing: isLive,
               log: { automationId: match.id, eventType: "comment", triggerText: commentText },
               after: { agentStartMediaId: agentRule ? String(mediaId) : undefined, releaseOnFail: onceClaimKey ? [onceClaimKey] : [] },
             })
-            if (dispatched.mode !== "inline") {
+            if (pace !== "inline") {
               await logRun(supabase, { userId: user.id, igsid: senderId, automationId: match.id, eventType: "comment", triggerText: commentText, matched: true, actionStatus: "skipped", errorMessage: "Queued: sending is paced to keep the account safe" })
               continue
             }
-            const { ok: dmOk, results: dmResults } = dispatched
+
+            // Private Reply (DM) — one or more sequential steps
+            const { ok: dmOk, results: dmResults } = await sendSteps(
+              user.access_token,
+              { comment_id: commentId },
+              senderId,
+              agentIntro?.ok ? { message: agentIntro.text } : content,
+              // Live: a failed private reply may only be retried while the broadcast can still be on air.
+              { userId: user.id, windowUntil: isLive ? new Date(Date.now() + LIVE_RETRY_WINDOW_MS) : undefined },
+            )
 
             if (!dmOk) {
               const lastError = dmResults[dmResults.length - 1]?.error
@@ -696,7 +702,8 @@ export async function POST(request: NextRequest) {
 
             try {
               const content = match.response_content
-              const storySent = await dispatchSend({
+              // Pacing (lib/outbound/*): over budget, the story reply waits in the queue.
+              const storyPace = await paceOrEnqueue({
                 user,
                 kind: "dm",
                 psid: senderId,
@@ -706,11 +713,17 @@ export async function POST(request: NextRequest) {
                 expiresAt: new Date(expiryFor("dm", Date.now())),
                 log: { automationId: match.id, eventType: "story", triggerText: null },
               })
-              if (storySent.mode !== "inline") {
+              if (storyPace !== "inline") {
                 console.log(`[outbound] Story automation queued: ${match.name}`)
                 continue
               }
-              const { ok: storyOk, results: storyResults } = storySent
+              const { ok: storyOk, results: storyResults } = await sendSteps(
+                user.access_token,
+                { id: senderId },
+                senderId,
+                content,
+                { userId: user.id },
+              )
 
               if (storyOk) {
                 console.log(`✅ Story automation sent: ${match.name} (${storyResults.length} step${storyResults.length > 1 ? "s" : ""})`)
@@ -758,9 +771,6 @@ export async function POST(request: NextRequest) {
           } else {
             continue
           }
-
-          // Click-to-Direct ad window end for this chat, if any (set in feature 4 / lib/ads/*). Null = standard 24h.
-          let adWindowUntilMs: number | null = null
 
           // --- Idempotency guard ---
           const dmEventId =
@@ -1616,23 +1626,30 @@ STRICT RULES — follow every single one:
               }
             : content
 
-          const replySent = await dispatchSend({
+          // Pacing (lib/outbound/*): over this account's hourly budget the reply is queued instead of sent now.
+          const replyPace = await paceOrEnqueue({
             user,
             kind: "dm",
             psid: senderId,
             firstRecipient: { id: senderId },
             content: sendContent,
             idempotencyKey: idempotencyKey(user.id, senderId, `dm_${dmEventId}`),
-            expiresAt: new Date(expiryFor("dm", Date.now(), adWindowUntilMs)),
-            windowUntil: adWindowUntilMs ? new Date(adWindowUntilMs) : undefined,
+            expiresAt: new Date(expiryFor("dm", Date.now())),
             log: { automationId: match.id ?? null, eventType: triggerType === "postback" ? "postback" : "dm", triggerText: triggerValue },
             after: { releaseOnFail: refOnceClaim ? [refOnceClaim] : [] },
           })
-          if (replySent.mode !== "inline") {
+          if (replyPace !== "inline") {
             await logRun(supabase, { userId: user.id, igsid: senderId, automationId: match.id, eventType: triggerType === "postback" ? "postback" : "dm", triggerText: triggerValue, matched: true, actionStatus: "skipped", errorMessage: "Queued: sending is paced to keep the account safe" })
             continue
           }
-          const { ok: dmOk, results: dmResults } = replySent
+
+          const { ok: dmOk, results: dmResults } = await sendSteps(
+            user.access_token,
+            { id: senderId },
+            senderId,
+            sendContent,
+            { userId: user.id },
+          )
 
           if (!dmOk) {
             const lastError = dmResults[dmResults.length - 1]?.error
