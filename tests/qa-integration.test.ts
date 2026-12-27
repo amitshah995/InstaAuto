@@ -3,6 +3,8 @@ import test from "node:test"
 import assert from "node:assert/strict"
 import { paidRevenueInput } from "../lib/payments/owner-link.ts"
 import { createRevenueRecorder } from "../lib/revenue/record.ts"
+import fs from "node:fs"
+import { followupDecision, type FollowupFacts } from "../lib/agent/goals.ts"
 
 const C1 = "22222222-2222-4222-8222-222222222222"
 
@@ -29,4 +31,22 @@ test("payments -> revenue: amount is integer paise; a missing/zero/fractional am
   assert.equal(paidRevenueInput("42", row, { linkId: "plink_X1", paymentId: null, amountPaid: 499.5 }).amountPaise, 49_900)
   assert.equal(paidRevenueInput("42", row, { linkId: "plink_X1", paymentId: "pay_1", amountPaid: 50_000 }).amountPaise, 50_000)
   assert.equal(paidRevenueInput("42", row, { linkId: "plink_X1", paymentId: null, amountPaid: null }).paymentId, "plink_X1")
+})
+
+test("handover: the AI follow-up is never sent while another app owns the chat", () => {
+  const inbound = Date.parse("2026-11-15T10:00:00Z")
+  const f: FollowupFacts = { enabled: true, now: inbound + 3 * 3600_000 + 60_000, dueAt: inbound + 3 * 3600_000, scheduledAt: inbound + 60_000, sentAt: null, status: "active", goalStatus: "started", humanHandled: false, lastInboundAt: inbound, lastInboundText: "how much?" }
+  assert.deepEqual(followupDecision(f), { send: true })
+  assert.deepEqual(followupDecision({ ...f, ownedElsewhere: false }), { send: true })
+  assert.deepEqual(followupDecision({ ...f, ownedElsewhere: true }), { send: false, reason: "other_app_owns_chat", final: true })
+})
+
+test("handover: follow-up cron and delayed-step scheduler check the thread owner before sending", () => {
+  const cron = fs.readFileSync("app/api/cron/agent-followups/route.ts", "utf8")
+  assert.match(cron, /ownedElsewhere:\s*await threadBlocked\(row\.user_id, row\.igsid\)/)
+  assert.ok(cron.indexOf("threadBlocked(") < cron.indexOf("sendSteps("))
+  const sched = fs.readFileSync("lib/messaging/scheduler.ts", "utf8")
+  const body = sched.slice(sched.indexOf("async function processBatch"))
+  assert.ok(body.indexOf("threadBlocked(job.user_id, job.psid)") > 0, "scheduler checks the owner")
+  assert.ok(body.indexOf("threadBlocked(") < body.indexOf("sendSteps("), "before the first send")
 })

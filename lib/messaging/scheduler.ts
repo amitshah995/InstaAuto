@@ -1,6 +1,7 @@
 import { getSupabaseServerClient, rawQuery } from "@/lib/supabase-server"
 import { sendSteps } from "@/lib/messaging/send-steps"
 import { runFlow } from "@/lib/messaging/flow-runner"
+import { threadBlocked } from "@/lib/handover/store"
 
 const MAX_ATTEMPTS = 3
 
@@ -70,6 +71,12 @@ async function processBatch(limit: number) {
       const { data: user } = await supabase.from("users").select("*").eq("id", job.user_id).single()
       if (!user?.access_token || user.access_token === "REVOKED") {
         await finish(job.id, "failed", "No valid access token")
+        summary.failed++
+        continue
+      }
+      // Meta handover: another app (e.g. Meta Business AI) took the chat while this step waited -> do not send it.
+      if (job.psid && (await threadBlocked(job.user_id, job.psid))) {
+        await finish(job.id, "failed", "Meta AI is handling this chat")
         summary.failed++
         continue
       }

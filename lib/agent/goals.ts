@@ -150,6 +150,8 @@ export interface FollowupFacts {
   /** conversations.last_inbound_at: Instagram's 24h window starts at the person's last message. */
   lastInboundAt: number | null
   lastInboundText: string | null
+  /** Another app (e.g. Meta Business AI) owns the chat (lib/handover): nothing automatic may be sent. */
+  ownedElsewhere?: boolean
 }
 
 export type FollowupDecision = { send: true } | { send: false; reason: string; final: boolean }
@@ -164,6 +166,7 @@ export function followupDecision(f: FollowupFacts): FollowupDecision {
   if (f.dueAt === null || f.scheduledAt === null) return { send: false, reason: "not_scheduled", final: true }
   if (f.status !== "active") return { send: false, reason: "conversation_closed", final: true }
   if (f.humanHandled) return { send: false, reason: "human_handled", final: true }
+  if (f.ownedElsewhere) return { send: false, reason: "other_app_owns_chat", final: true }
   if (f.goalStatus === "reached") return { send: false, reason: "goal_reached", final: true }
   if (f.lastInboundAt === null) return { send: false, reason: "no_inbound_message", final: true }
   if (isOptOut(f.lastInboundText)) return { send: false, reason: "opt_out", final: true }

@@ -13,6 +13,7 @@ import { getSupabaseServerClient, rawQuery } from "@/lib/supabase-server"
 import { sendSteps } from "@/lib/messaging/send-steps"
 import { goalsStore, listDueFollowups } from "@/lib/agent/goals-db"
 import { followupDecision, followupMessage, isGoal, DEFAULT_GOAL } from "@/lib/agent/goals"
+import { threadBlocked } from "@/lib/handover/store"
 
 export const maxDuration = 60
 export const dynamic = "force-dynamic"
@@ -52,6 +53,8 @@ export async function GET(request: NextRequest) {
         humanHandled: facts.human_handled === true,
         lastInboundAt: orNull(ts(facts.last_inbound_at)),
         lastInboundText: facts.last_inbound_text ?? null,
+        // Meta handover: another app owns this chat -> no automatic follow-up (fails open without migration 40).
+        ownedElsewhere: await threadBlocked(row.user_id, row.igsid),
       })
       if (!decision.send) {
         if (decision.final) await gs.clearFollowup(row.user_id, row.igsid)
