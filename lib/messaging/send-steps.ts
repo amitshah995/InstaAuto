@@ -7,6 +7,10 @@ import { classifyFailure, withRetry, type MetaError } from "@/lib/messaging/retr
 import { describeCards, isSendableElement, normalizeCards, toGenericTemplateMessage } from "@/lib/messaging/cards"
 import { buildQuickRepliesApi } from "@/lib/messaging/quick-replies"
 import { DM_WINDOW_MS, PRIVATE_REPLY_WINDOW_MS, recordFailedSend } from "@/lib/messaging/failed-sends"
+import { isNotThreadOwnerError } from "@/lib/handover/protocol"
+import { markSendRefused } from "@/lib/handover/store"
+import { getAdWindowUntil } from "@/lib/ads/store"
+import { buildBlockMessage, isBlockStep, type BuiltBlock } from "@/lib/messaging/blocks"
 
 /**
  * Shared DM sending for the webhook and the scheduled-message cron.
@@ -31,6 +35,7 @@ export interface GraphSendResult {
   error?: MetaError | null
   networkError?: boolean
   attempts: number
+  retryAfterSec?: number
 }
 
 /**
@@ -75,15 +80,26 @@ export async function postGraphMessage(
     error: r.outcome.error,
     networkError: r.outcome.networkError,
     attempts: r.attempts,
+    retryAfterSec: r.outcome.retryAfterSec,
   }
 }
 
-export type SendResult = { text: string; ok: boolean; messageId?: string; error?: string; quota?: boolean }
+export type SendResult = {
+  text: string
+  ok: boolean
+  messageId?: string
+  error?: string
+  quota?: boolean
+  /** Raw failure details so the outbound queue (lib/outbound/*) can decide whether to retry. */
+  failure?: { status?: number; error?: MetaError | null; networkError?: boolean; retryAfterSec?: number }
+}
 
 export type SendCtx = {
   userId: number
   /** Latest time a delayed send may still go out (Meta 24h window). Default: now + 24h. */
   windowUntil?: Date
+  /** false when the caller retries failures itself (the outbound queue); default true writes failed_sends. */
+  recordFailures?: boolean
 }
 
 export async function enqueueJob(
@@ -93,7 +109,12 @@ export async function enqueueJob(
   const supabase = await getSupabaseServerClient()
   const now = Date.now()
   const runAt = new Date(now + job.delaySeconds * 1000)
-  const expires = ctx.windowUntil ?? new Date(now + MESSAGING_WINDOW_MS)
+  let expires = ctx.windowUntil ?? new Date(now + MESSAGING_WINDOW_MS)
+  // A chat started from a Click-to-Direct ad may stay open up to 7 days (lib/ads/referral.ts). Null without migration 43.
+  if (!ctx.windowUntil) {
+    const adUntil = await getAdWindowUntil(ctx.userId, job.psid)
+    if (adUntil && adUntil > expires.getTime()) expires = new Date(adUntil)
+  }
   if (runAt.getTime() > expires.getTime()) return false // would land outside the window — don't queue
   const { error } = await supabase.from("scheduled_messages").insert({
     user_id: ctx.userId,
@@ -161,7 +182,17 @@ export async function sendSteps(
     // Carousel cards that Meta would refuse (a title and nothing else) are dropped; if none are left the legacy card is used.
     const carouselCards: any[] = Array.isArray(step.cards) ? normalizeCards({ cards: step.cards }).filter(isSendableElement) : []
     const stepCards: any[] = carouselCards.length > 0 ? carouselCards : step.card ? [step.card] : []
-    if (stepCards.length > 0) {
+    // Payment link / Document blocks are built from owner data at send time (lib/messaging/blocks.ts). Not buildable -> skipped.
+    const block: BuiltBlock | null = isBlockStep(step) ? (ctx ? await buildBlockMessage(step, { userId: ctx.userId, source: "rule" }, psid) : { ok: false, textLog: "[Block]", error: "No account context" }) : null
+    if (block && !block.ok) {
+      results.push({ text: block.textLog, ok: false, error: block.error })
+      allOk = false
+      continue
+    }
+    if (block?.ok) {
+      apiBody.message = block.message
+      textLog = block.textLog
+    } else if (stepCards.length > 0) {
       let payUnavailable = false
       const elements: Record<string, unknown>[] = []
       for (const card of stepCards) {
@@ -227,15 +258,22 @@ export async function sendSteps(
       delete apiBody.message.quick_replies
       sent = await postGraphMessage(accessToken, apiBody)
     }
+    // A document Instagram refuses (file type, size) is resent once as a link button instead.
+    if (!sent.ok && block?.ok && block.fallback && !sent.networkError) {
+      apiBody.message = block.fallback
+      sent = await postGraphMessage(accessToken, apiBody)
+    }
     if (!sent.ok) {
       // A DM that never went out is not billed.
       if (ctx && entitlement) await releaseDm(ctx.userId)
       const errText = sent.networkError ? "Network error talking to Instagram" : JSON.stringify(sent.error)
       console.error(`[v0] 🔴 Step ${i + 1}/${steps.length} send failed after ${sent.attempts} attempt(s):`, sent.networkError ? "network" : errText)
-      results.push({ text: textLog, ok: false, error: errText })
+      results.push({ text: textLog, ok: false, error: errText, failure: { status: sent.status, error: sent.error, networkError: sent.networkError, retryAfterSec: sent.retryAfterSec } })
       allOk = false
+      // Another app (e.g. Meta Business AI) owns this chat: remember it so nothing else is sent until Meta passes it back.
+      if (ctx && isNotThreadOwnerError(sent.error)) await markSendRefused(ctx.userId, psid)
       // Persist it so the creator sees it and transient failures are retried by the scheduler.
-      if (ctx) {
+      if (ctx && ctx.recordFailures !== false) {
         const cls = classifyFailure({ status: sent.status, error: sent.error, networkError: sent.networkError })
         // Private replies to a comment live 7 days; plain DMs only inside the 24h window.
         const isPrivateReply = i === 0 && !!(firstRecipient && firstRecipient.comment_id)
