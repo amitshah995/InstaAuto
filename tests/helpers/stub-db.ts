@@ -9,3 +9,5 @@ export async function rawQuery(text: string, values: any[] = []) {
   return (await pool.query(text, values)).rows
 }
 export const closePool = async () => { if (pool) await pool.end(); pool = null }
+// The agent runtime now reaches modules (contacts tags, payments) that import the Supabase client. Tests never call it.
+export async function getSupabaseServerClient(): Promise<any> { throw new Error("getSupabaseServerClient is not available in tests") }

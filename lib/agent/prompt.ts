@@ -9,6 +9,8 @@ import { cleanUntrusted } from "./injection.ts"
 import { offerHeadline, type KnowledgeView } from "./rag/context.ts"
 import { HISTORY_WINDOW, type AgentContext, type HistoryItem } from "./types.ts"
 import type { ConsentState } from "./consent.ts"
+import { goalPromptText } from "./goals.ts"
+import { offeredGoalTools, sellableProducts } from "./goal-tools.ts"
 
 export const RULES = `STRICT RULES (follow every one):
 1. You are an automated assistant for a business on Instagram. Say clearly in your FIRST message that you are an automated assistant. Never claim to be a human.
@@ -66,6 +68,23 @@ export function buildKnowledgeBlock(ctx: AgentContext, view: KnowledgeView = { m
   return `<business_knowledge>\n${parts.join("\n")}\n</business_knowledge>`
 }
 
+/**
+ * Products / PDFs the goal tools may use, as untrusted owner data inside a fence (names are cleaned and capped; no URLs).
+ * Empty string when no goal tool is offered.
+ */
+export function buildSalesOptionsBlock(ctx: AgentContext): string {
+  const offered = offeredGoalTools(ctx)
+  const lines: string[] = []
+  if (offered.includes("send_payment_link")) {
+    for (const p of sellableProducts(ctx).slice(0, 10)) lines.push(`product_key: ${p.key} | name: ${cleanUntrusted(p.name, 80)} | price_inr: ${(p.amountPaise / 100).toFixed(p.amountPaise % 100 ? 2 : 0)}`)
+  }
+  if (offered.includes("send_document")) {
+    for (const d of (ctx.salesOptions?.documents ?? []).slice(0, 10)) lines.push(`doc_key: ${d.key} | title: ${cleanUntrusted(d.title, 80)}`)
+  }
+  if (offered.includes("send_booking_link")) lines.push("booking_page: available (call send_booking_link)")
+  return lines.length ? `<sales_options>\n${lines.join("\n")}\n</sales_options>` : ""
+}
+
 export interface PromptFlags {
   consent: ConsentState
   emailOffered: boolean
@@ -85,8 +104,10 @@ export function buildSystemPrompt(ctx: AgentContext, flags: PromptFlags, view: K
     `You are the automated Instagram DM assistant for ${cleanUntrusted(ctx.businessName, 80) || "a business"}. Tone: ${TONE_TEXT[ctx.tone]}. ${LANG_TEXT[ctx.language]}`,
     RULES,
     owner,
+    ctx.goal ? goalPromptText(ctx.goal, { hasProducts: offeredGoalTools(ctx).includes("send_payment_link"), hasBooking: offeredGoalTools(ctx).includes("send_booking_link") }) : "",
     facts.length ? `Facts from the system:\n- ${facts.join("\n- ")}` : "",
     buildKnowledgeBlock(ctx, view),
+    buildSalesOptionsBlock(ctx),
   ].filter(Boolean).join("\n\n")
 }
 

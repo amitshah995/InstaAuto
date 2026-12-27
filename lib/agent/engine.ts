@@ -14,6 +14,8 @@ import { buildRetrievalQuery } from "./rag/keywords.ts"
 import type { Retrieval } from "./rag/retrieve.ts"
 import { buildIntroSystemPrompt, buildMessages, buildSystemPrompt, type AnthropicMessage } from "./prompt.ts"
 import { runTool, TOOL_DEFS, validateToolInput } from "./tools.ts"
+import { goalToolDefsFor, isGoalToolName, runGoalTool, validateGoalToolInput } from "./goal-tools.ts"
+import { EMAIL_ASK_LINE, shouldAskEmail, usesWhatsappConsent } from "./goals.ts"
 import {
   DM_TEXT_MAX, MAX_AGENT_TURNS, MAX_INJECTION_FLAGS, MAX_REPLY_TOKENS, MAX_TOKENS_PER_CONVERSATION,
   type AgentContext, type AgentState, type Effect, type HistoryItem,
@@ -54,6 +56,10 @@ export function parseState(raw: unknown): AgentState {
     emailOffered: o.emailOffered === true,
     tokensUsed: Number.isFinite(o.tokensUsed) && o.tokensUsed >= 0 ? Math.floor(o.tokensUsed) : 0,
     injectionCount: Number.isInteger(o.injectionCount) && o.injectionCount >= 0 ? o.injectionCount : 0,
+    // Goal tool counters: kept only when present and well-formed.
+    ...(o.bookingLinkSent === true ? { bookingLinkSent: true } : {}),
+    ...(Number.isInteger(o.paymentLinksSent) && o.paymentLinksSent > 0 ? { paymentLinksSent: Math.min(o.paymentLinksSent, 99) } : {}),
+    ...(Array.isArray(o.docsSent) ? { docsSent: o.docsSent.filter((d: unknown) => typeof d === "string" && /^[a-z0-9][a-z0-9_-]{1,39}$/.test(d)).slice(0, 10) } : {}),
   }
 }
 
@@ -246,7 +252,7 @@ export async function runTurn(input: TurnInput, deps: LlmDeps = {}): Promise<Tur
     const res = await callAnthropic(deps, {
       system: buildSystemPrompt(ctx, { consent: state.consent, emailOffered: state.emailOffered, injectionSuspected: injection, phoneCaptured: state.phoneCaptured }, view),
       messages,
-      tools: TOOL_DEFS,
+      tools: [...TOOL_DEFS, ...goalToolDefsFor(ctx)],
     })
     modelCalls++
     if (!res) { failed = true; break }
@@ -257,6 +263,19 @@ export async function runTurn(input: TurnInput, deps: LlmDeps = {}): Promise<Tur
 
     const toolResults: unknown[] = []
     for (const tu of toolUses) {
+      // Goal tools (payment link, document, booking page): validated against THIS Reel's goal and the owner's own keys.
+      if (isGoalToolName(tu.name)) {
+        const g = validateGoalToolInput(tu.name, tu.input, ctx)
+        if (!g.ok) {
+          toolResults.push({ type: "tool_result", tool_use_id: tu.id, content: `Error: ${g.error}`, is_error: true })
+          continue
+        }
+        const out = runGoalTool(g.args, state)
+        if (out.effect) effects.push(out.effect)
+        if (out.statePatch) state = { ...state, ...out.statePatch }
+        toolResults.push({ type: "tool_result", tool_use_id: tu.id, content: out.result, ...(out.isError ? { is_error: true } : {}) })
+        continue
+      }
       const v = validateToolInput(tu.name, tu.input)
       if (!v.ok) {
         toolResults.push({ type: "tool_result", tool_use_id: tu.id, content: `Error: ${v.error}`, is_error: true })
@@ -280,8 +299,13 @@ export async function runTurn(input: TurnInput, deps: LlmDeps = {}): Promise<Tur
 
   // Code-owned lines: the consent question, or the email offer after a refusal.
   let extra: string | null = null
+  // The consent line belongs to the WhatsApp goal only; the email goal offers email once instead (lib/agent/goals.ts).
+  const goal = ctx.goal?.goal
   if (justDeclined && state.emailOffered && !state.emailCaptured && !handoff && !ended) extra = EMAIL_OFFER_LINE
-  else if (shouldAskConsent(state.consent, { turnIndex: state.turn, phoneCaptured: state.phoneCaptured, handoff: handoff || ended })) {
+  else if (goal && shouldAskEmail(goal, state, { turnIndex: state.turn, handoff: handoff || ended })) {
+    extra = EMAIL_ASK_LINE
+    state.emailOffered = true
+  } else if (usesWhatsappConsent(goal) && shouldAskConsent(state.consent, { turnIndex: state.turn, phoneCaptured: state.phoneCaptured, handoff: handoff || ended })) {
     extra = CONSENT_LINE
     state.consent = markAsked(state.consent, now)
   }

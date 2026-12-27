@@ -11,6 +11,7 @@ import { toast } from "sonner"
 import { Switch } from "@/components/ui/switch"
 import { cn } from "@/lib/utils"
 import { KnowledgeBase } from "./KnowledgeBase"
+import { GoalSettings } from "./GoalSettings"
 import { ErrorNote, HEADING, apiJson, card, field, ghostBtn, primaryBtn, useApi } from "./shared"
 
 type Status = any
@@ -241,6 +242,7 @@ function BehaviorStep({ status, reload }: { status: Status; reload: () => void }
       </div>
       <ErrorNote message={error} />
       <button className={primaryBtn} onClick={save} disabled={busy}>{busy && <Loader2 className="h-4 w-4 animate-spin" />}Save</button>
+      <GoalSettings />
     </div>
   )
 }

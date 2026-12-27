@@ -15,6 +15,7 @@ import { decryptToken } from "@/lib/token-crypto"
 import { addTagToContact } from "@/lib/contacts/tag-actions"
 import { emitEvent } from "@/lib/webhooks/events"
 import { verifyWebhookSignature } from "@/lib/billing/razorpay-verify"
+import { markGoalPaid } from "@/lib/agent/goals-db"
 import { createPaymentsStore } from "./store.ts"
 import { buildOwnerLinkRequest, buildPaymentCardMessage, newReferenceId, ownerPaymentLinksEnabled, paidEventBelongsTo, parsePaymentLinkPaid } from "./owner-link.ts"
 import { isProductKey, type Product } from "./products.ts"
@@ -153,6 +154,7 @@ export async function handlePaidWebhook(userId: string, rawBody: string, signatu
   const uid = Number(userId)
   await addTagToContact(uid, row.igsid, PAID_TAG).catch(() => false)
   await store.markContactCustomer(userId, row.igsid).catch((e) => console.error("[payments] lead status failed:", (e as Error)?.message?.slice(0, 120)))
+  await markGoalPaid(userId, row.igsid)
   await emitEvent(userId, "payment.paid", {
     igsid: row.igsid,
     product_key: row.product_key,
