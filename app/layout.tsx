@@ -14,11 +14,11 @@ const outfit = Outfit({ subsets: ["latin"], variable: "--font-outfit", display: 
 export const metadata: Metadata = {
   metadataBase: new URL(getSiteUrl()),
   title: {
-    default: `${BRAND_NAME}: Instagram comment to DM automation`,
+    default: `${BRAND_NAME}: AI sales system for Instagram`,
     template: `%s | ${BRAND_NAME}`,
   },
   description:
-    `${BRAND_NAME} sends the price, link or details to anyone who comments on your reel, automatically, through the official Instagram API. Includes a free Instagram audit.`,
+    `${BRAND_NAME} is the AI sales system for businesses that sell on Instagram. It answers every comment and DM, collects leads and sends booking or payment links, through the official Instagram API.`,
   keywords: [
     "Instagram automation",
     "Instagram auto reply",
@@ -51,15 +51,15 @@ export const metadata: Metadata = {
     locale: "en_US",
     url: getSiteUrl(),
     siteName: BRAND_NAME,
-    title: `${BRAND_NAME}: Instagram comment to DM automation`,
+    title: `${BRAND_NAME}: Every comment, a customer`,
     description:
-      "Turn every comment into a DM. Celra sends the price, link or details to people who comment on your reel, using the official Instagram API.",
+      "The AI sales system for businesses that sell on Instagram. Celra answers every comment and DM, collects the lead and sends the booking or payment link.",
   },
   twitter: {
     card: "summary_large_image",
-    title: `${BRAND_NAME}: Instagram comment to DM automation`,
+    title: `${BRAND_NAME}: Every comment, a customer`,
     description:
-      "Turn every comment into a DM. Send the price, link or details automatically.",
+      "The AI sales system for businesses that sell on Instagram.",
   },
   robots: {
     index: true,

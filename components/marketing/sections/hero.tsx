@@ -9,13 +9,13 @@ import { CommentThread, DmCard, StatsCard } from "./visuals"
 export function Hero() {
   return (
     <section className="mx-auto w-full max-w-[1200px] px-4 pt-[50px] text-center sm:px-6">
-      <Pill>Instagram comment to DM, free during beta</Pill>
+      <Pill>AI sales system for Instagram, free during beta</Pill>
       <h1 className="mx-auto mt-5 max-w-[900px] font-display text-[2.25rem] font-semibold leading-[1.08] tracking-tight sm:text-[3.5rem]">
         <span className="sr-only">{BRAND_NAME}: </span>
-        Turn every comment <span className="text-c-brand">into a DM.</span>
+        Every comment, <span className="text-c-brand">a customer.</span>
       </h1>
       <p className="mx-auto mt-5 max-w-[640px] text-base leading-relaxed text-c-muted sm:text-lg">
-        {BRAND_NAME} sends the price, link or details to anyone who comments on your reel, automatically, through the official Instagram API.
+        The AI sales system for businesses that sell on Instagram. {BRAND_NAME} answers every comment and DM, collects the lead, and sends the booking or payment link, through the official Instagram API.
       </p>
       <div className="mt-8 flex flex-col items-stretch justify-center gap-3 sm:flex-row sm:items-center">
         <a href={INSTAGRAM_AUTH_URL} className={`${btnPrimary} !min-h-12 !px-7 !text-base`}>{HERO_CTA_LABEL} <ArrowRight className="h-4 w-4" aria-hidden /></a>

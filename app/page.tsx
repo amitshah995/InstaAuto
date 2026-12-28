@@ -70,7 +70,7 @@ export default function Home() {
         url: SITE,
         name: BRAND_NAME,
         description:
-          `${BRAND_NAME} auto-replies to Instagram comments and DMs with keyword triggers, using the official Instagram API.`,
+          `${BRAND_NAME} is the AI sales system for businesses that sell on Instagram: it answers comments and DMs, collects leads and sends booking or payment links, using the official Instagram API.`,
         publisher: {
           "@type": "Organization",
           name: BRAND_NAME,
@@ -117,7 +117,7 @@ export default function Home() {
           height: 512,
         },
         description:
-          `${BRAND_NAME} — Instagram comment-to-DM automation for businesses and creators.`,
+          `${BRAND_NAME}: the AI sales system for businesses that sell on Instagram.`,
       },
       {
         "@type": "BreadcrumbList",
