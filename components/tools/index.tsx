@@ -4,6 +4,7 @@ import { CaptionChecker, CarouselTextSplitter, HookChecker, InstagramImageSizes,
 import { ChatLinkGenerator, DmTemplates } from "./messaging-tools"
 import { HashtagGenerator, TopHashtags } from "./hashtag-tools"
 import { CaptionFormatter, FancyFontsGenerator, GiveawayPicker } from "./text-tools"
+import { BioGenerator, GridMaker, ProfileSeoChecker, ReelSafeZone, UsernameChecker } from "./profile-tools"
 
 export const TOOL_COMPONENTS: Record<string, ComponentType> = {
   "engagement-calculator": EngagementCalculator,
@@ -22,4 +23,9 @@ export const TOOL_COMPONENTS: Record<string, ComponentType> = {
   "instagram-image-sizes": InstagramImageSizes,
   "top-instagram-hashtags": TopHashtags,
   "instagram-hashtag-generator": HashtagGenerator,
+  "instagram-grid-maker": GridMaker,
+  "instagram-username-checker": UsernameChecker,
+  "instagram-bio-generator": BioGenerator,
+  "reels-safe-zone-checker": ReelSafeZone,
+  "instagram-seo-checker": ProfileSeoChecker,
 }

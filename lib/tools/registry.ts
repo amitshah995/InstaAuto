@@ -1,4 +1,4 @@
-export type ToolCategory = "Growth & analytics" | "Content" | "Messaging" | "Text & formatting"
+export type ToolCategory = "Growth & analytics" | "Content" | "Profile" | "Messaging" | "Text & formatting"
 
 export interface ToolMeta {
   slug: string
@@ -259,7 +259,86 @@ export const TOOLS: ToolMeta[] = [
       ["How many hashtags should I use?", "Instagram now limits posts and Reels to five. Smart pick chooses a mix of niche, medium and broad tags."],
     ],
   },
+  {
+    slug: "instagram-grid-maker",
+    name: "Instagram Grid Maker",
+    short: "Cut one picture into a 3 x 1, 3 x 2, 3 x 3 or 3 x 4 grid of posts.",
+    category: "Profile",
+    icon: "Grid3x3",
+    title: "Free Instagram Grid Maker (Split Image into Posts)",
+    h1: "Instagram grid maker",
+    intro: "Choose a picture and a grid size. Download the posts numbered in the order to upload them, so your profile shows one big picture. The picture never leaves your device.",
+    offer: { headline: "Turn profile visitors into leads", text: "Leave your details and we will show you how to reply automatically to everyone who comments on your grid posts.", button: "Show me" },
+    faq: [
+      ["Which order do I post the tiles in?", "Start with post 1, the bottom-right tile, and finish with the top-left one. Instagram shows the newest post first, so the picture lines up at the end."],
+      ["Which shape should I pick?", "3:4 portrait matches how Instagram now shows posts on the profile grid. Pick 1:1 or 4:5 if you post in those shapes."],
+      ["Is my picture uploaded anywhere?", "No. The tiles are cut in your browser and saved straight to your device."],
+    ],
+  },
+  {
+    slug: "instagram-username-checker",
+    name: "Instagram Username Checker",
+    short: "Check a username against Instagram's rules and get ideas if it is taken.",
+    category: "Profile",
+    icon: "AtSign",
+    title: "Instagram Username Checker & Ideas",
+    h1: "Instagram username checker",
+    intro: "Type the username you want. We check it against Instagram's rules for length and characters, and suggest variants to try if it is taken.",
+    offer: { headline: "Got the name? Now get the leads", text: "Leave your details and we will help you set up a profile that answers comments and DMs for you.", button: "Help me set up" },
+    faq: [
+      ["Can this tell me if a username is free?", "No. It never logs in to Instagram, so it only checks the rules. Type the name in the app to see if it is taken."],
+      ["What are Instagram's username rules?", "Up to 30 characters, using letters, numbers, periods and underscores. It cannot start or end with a period or have two periods in a row."],
+    ],
+  },
+  {
+    slug: "instagram-bio-generator",
+    name: "Instagram Bio Generator",
+    short: "Write a 150-character bio in English, Hinglish or Hindi, with a comment keyword.",
+    category: "Profile",
+    icon: "UserRound",
+    title: "Free Instagram Bio Generator (English, Hinglish, Hindi)",
+    h1: "Instagram bio generator",
+    intro: "Say what you offer and who it is for. Get three bio layouts within Instagram's 150-character limit, in English, Hinglish or Hindi, with a call to action that brings DMs.",
+    offer: { headline: "Make your bio bring in customers", text: "Leave your details and we will set up the comment keyword in your bio to reply automatically.", button: "Set it up" },
+    faq: [
+      ["How long can an Instagram bio be?", "150 characters. The tool counts every character, including emojis and line breaks."],
+      ["Is the bio written by AI?", "No. It uses fixed layouts filled with your own words, so it never adds claims or numbers you did not give."],
+      ["What is a comment keyword?", "A word people comment on your Reels, such as YOGA, so an automatic DM sends them the details."],
+    ],
+  },
+  {
+    slug: "reels-safe-zone-checker",
+    name: "Reels Safe Zone Checker",
+    short: "See which parts of your Reel Instagram's buttons and caption cover.",
+    category: "Content",
+    icon: "Smartphone",
+    title: "Instagram Reels Safe Zone Checker (9:16)",
+    h1: "Reels safe zone checker",
+    intro: "Add a frame or cover from your Reel. We shade the areas that Instagram's top bar, buttons and caption usually cover, so your text stays readable.",
+    offer: { headline: "Want Reels that bring DMs?", text: "Leave your details and we will show you how to add a comment keyword call to action to your Reels.", button: "Show me" },
+    faq: [
+      ["What is the Reels safe zone?", "The middle part of a 9:16 Reel that is not covered by the top bar, the caption and the like, comment and share buttons."],
+      ["Are these exact Instagram measurements?", "No. Instagram does not publish one fixed spec and the buttons move a little between phones. Treat the margins as a working guide."],
+      ["Is my frame uploaded?", "No. It is drawn in your browser only."],
+    ],
+  },
+  {
+    slug: "instagram-seo-checker",
+    name: "Instagram SEO Checker",
+    short: "Check your name field, bio and caption for the keyword people search.",
+    category: "Profile",
+    icon: "Search",
+    title: "Free Instagram SEO Checker for Profiles and Captions",
+    h1: "Instagram SEO checker",
+    intro: "Type the keyword you want to be found for, then your name field, username, bio and a caption. See where the keyword is missing and how to fix it.",
+    offer: { headline: "Found in search? Now reply to everyone", text: "Leave your details and we will help you answer the comments and DMs that search brings in.", button: "Help me reply" },
+    faq: [
+      ["Does Instagram search read my bio and captions?", "Instagram's public advice is to use clear keywords in your name, username, bio and captions so the right people can find you."],
+      ["Where does the keyword matter most?", "The name field. It is searchable and allows 64 characters, so you can add what you do and your city."],
+      ["Can this check my ranking?", "No. Instagram does not publish ranking data. These are checks against its public advice, not a ranking report."],
+    ],
+  },
 ]
 
 export const toolBySlug = (slug: string) => TOOLS.find((t) => t.slug === slug)
-export const CATEGORIES: ToolCategory[] = ["Growth & analytics", "Content", "Messaging", "Text & formatting"]
+export const CATEGORIES: ToolCategory[] = ["Growth & analytics", "Content", "Profile", "Messaging", "Text & formatting"]
