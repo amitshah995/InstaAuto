@@ -177,6 +177,7 @@ export const FOOTER_COLUMNS: { title: string; links: { label: string; href: stri
     { label: "Flow templates", href: "/flow-templates" },
     { label: "Changelog", href: "/resources/changelog" },
     { label: "Partner program", href: "/partner" },
+    { label: "For creators", href: "/creators" },
   ] },
   { title: "Free tools", links: [
     { label: "Instagram Audit", href: "/instagram-audit" },

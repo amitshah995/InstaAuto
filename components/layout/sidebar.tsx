@@ -18,7 +18,9 @@ import {
   Users,
   Link2,
   ClipboardCheck,
-  Wrench
+  Wrench,
+  Wand2,
+  Sparkles
 } from "lucide-react"
 import Link from "next/link"
 import { usePathname } from "next/navigation"
@@ -118,6 +120,30 @@ export function Sidebar({ className, username = "Demo User", profilePictureUrl, 
           icon={<Clapperboard className="w-4 h-4" />}
           label="Studio"
           active={isActive("/dashboard/studio")}
+          onClick={onNavigate}
+          isCollapsed={isCollapsed}
+        />
+        <NavItem
+          href="/dashboard/ai-studio"
+          icon={<Wand2 className="w-4 h-4" />}
+          label="AI Studio"
+          active={isActive("/dashboard/ai-studio")}
+          onClick={onNavigate}
+          isCollapsed={isCollapsed}
+        />
+        <NavItem
+          href="/dashboard/creators"
+          icon={<Users className="w-4 h-4" />}
+          label="Creators"
+          active={isActive("/dashboard/creators")}
+          onClick={onNavigate}
+          isCollapsed={isCollapsed}
+        />
+        <NavItem
+          href="/dashboard/creator"
+          icon={<Sparkles className="w-4 h-4" />}
+          label="Creator portal"
+          active={pathname === "/dashboard/creator" || pathname.startsWith("/dashboard/creator/")}
           onClick={onNavigate}
           isCollapsed={isCollapsed}
         />

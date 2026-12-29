@@ -57,7 +57,13 @@ export function useInstagramSession() {
                             pendingAudit = localStorage.getItem("pending_audit_run") === "1"
                             if (pendingAudit) localStorage.removeItem("pending_audit_run")
                         } catch { }
-                        router.replace(pendingAudit ? "/instagram-audit?run=1" : "/dashboard")
+                        // Came from the creators page? Open the creator portal.
+                        let pendingCreator = false
+                        try {
+                            pendingCreator = localStorage.getItem("pending_creator_signup") === "1"
+                            if (pendingCreator) localStorage.removeItem("pending_creator_signup")
+                        } catch { }
+                        router.replace(pendingAudit ? "/instagram-audit?run=1" : pendingCreator ? "/dashboard/creator" : "/dashboard")
                     } else {
                         console.error("[Celra] ❌ Login failed:", data.error)
                         setError(data.error || "Login failed")
