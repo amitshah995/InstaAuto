@@ -2,6 +2,8 @@ import Link from "next/link"
 import type { ReactNode } from "react"
 import { AuditShell } from "@/components/audit/audit-theme"
 import { ToolIcon } from "./tool-icon"
+import { ToolCard } from "./tool-card"
+import { toolImage } from "@/lib/tools/images"
 import { TOOLS, type ToolMeta } from "@/lib/tools/registry"
 import { ArrowLeft, ClipboardCheck, Zap } from "lucide-react"
 import { BRAND_NAME } from "@/lib/site"
@@ -14,6 +16,7 @@ export function ToolShell({ tool, children }: { tool: ToolMeta; children: ReactN
     "@type": "FAQPage",
     mainEntity: tool.faq.map(([q, a]) => ({ "@type": "Question", name: q, acceptedAnswer: { "@type": "Answer", text: a } })),
   }
+  const hero = toolImage(tool.slug)
   return (
     <AuditShell>
       <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(ld).replace(/</g, "\\u003c") }} />
@@ -27,6 +30,11 @@ export function ToolShell({ tool, children }: { tool: ToolMeta; children: ReactN
           <p className="au-muted" style={{ fontSize: 17, maxWidth: 620, margin: "0 auto" }}>{tool.intro}</p>
           <p className="au-muted" style={{ fontSize: 13 }}>Free. No login. Nothing is read from your Instagram account.</p>
         </header>
+
+        {hero && (
+          // eslint-disable-next-line @next/next/no-img-element
+          <img src={hero} alt={tool.name} width={1200} height={630} className="au-toolhero" />
+        )}
 
         {children}
 
@@ -60,13 +68,7 @@ export function ToolShell({ tool, children }: { tool: ToolMeta; children: ReactN
         <section style={{ display: "grid", gap: 14 }}>
           <h2 className="au-head" style={{ fontSize: 20 }}>More free tools</h2>
           <div className="au-grid3">
-            {related.map((t) => (
-              <Link key={t.slug} href={`/tools/${t.slug}`} className="au-toolcard">
-                <span className="au-icon red"><ToolIcon name={t.icon} size={16} /></span>
-                <b className="au-head" style={{ fontSize: 16 }}>{t.name}</b>
-                <span className="au-muted" style={{ fontSize: 13 }}>{t.short}</span>
-              </Link>
-            ))}
+            {related.map((t) => <ToolCard key={t.slug} tool={t} image={toolImage(t.slug)} compact />)}
           </div>
         </section>
       </div>

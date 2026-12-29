@@ -1,7 +1,8 @@
 import type { Metadata } from "next"
 import Link from "next/link"
 import { AuditShell } from "@/components/audit/audit-theme"
-import { ToolIcon } from "@/components/tools/tool-icon"
+import { ToolCard } from "@/components/tools/tool-card"
+import { toolImage } from "@/lib/tools/images"
 import { LeadCapture } from "@/components/tools/lead-capture"
 import { CATEGORIES, TOOLS } from "@/lib/tools/registry"
 import { ClipboardCheck } from "lucide-react"
@@ -27,13 +28,7 @@ export default function ToolsHub() {
           <section key={cat} style={{ display: "grid", gap: 14 }}>
             <h2 className="au-head" style={{ fontSize: 22 }}>{cat}</h2>
             <div className="au-grid3">
-              {TOOLS.filter((t) => t.category === cat).map((t) => (
-                <Link key={t.slug} href={`/tools/${t.slug}`} className="au-toolcard">
-                  <span className="au-icon red"><ToolIcon name={t.icon} size={16} /></span>
-                  <b className="au-head" style={{ fontSize: 17 }}>{t.name}</b>
-                  <span className="au-muted" style={{ fontSize: 14 }}>{t.short}</span>
-                </Link>
-              ))}
+              {TOOLS.filter((t) => t.category === cat).map((t) => <ToolCard key={t.slug} tool={t} image={toolImage(t.slug)} />)}
             </div>
           </section>
         ))}
