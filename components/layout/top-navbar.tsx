@@ -19,6 +19,8 @@ import {
   Wrench,
   CreditCard,
   Bot,
+  Wand2,
+  Sparkles,
 } from "lucide-react"
 import Link from "next/link"
 import { usePathname } from "next/navigation"
@@ -46,6 +48,8 @@ const navItems: NavEntry[] = [
   { href: "/dashboard/contacts", icon: <Users className="w-4 h-4" />, label: "Contacts", perm: "dashboard.read" },
   { href: "/dashboard/links", icon: <Link2 className="w-4 h-4" />, label: "Links", perm: "dashboard.read" },
   { href: "/dashboard/studio", icon: <Clapperboard className="w-4 h-4" />, label: "Studio", perm: "dashboard.read" },
+  { href: "/dashboard/ai-studio", icon: <Wand2 className="w-4 h-4" />, label: "AI Studio", badge: "New", perm: "dashboard.read" },
+  { href: "/dashboard/creators", icon: <Sparkles className="w-4 h-4" />, label: "Creators", also: ["/dashboard/creator"], badge: "New", perm: "dashboard.read" },
   { href: "/dashboard/analytics", icon: <BarChart3 className="w-4 h-4" />, label: "Analytics", perm: "dashboard.read" },
   { href: "/dashboard/reports", icon: <BarChart3 className="w-4 h-4" />, label: "Reports", perm: "dashboard.read" },
   { href: "/instagram-audit", icon: <ClipboardCheck className="w-4 h-4" />, label: "Audit", also: ["/audit"] },
@@ -82,7 +86,7 @@ export function TopNavbar({ username = "User", profilePictureUrl, onLogout, isCo
         </Link>
 
         {/* Desktop Nav Tabs */}
-        <div className="hidden md:flex items-center gap-0.5 flex-1">
+        <div className="hidden md:flex items-center gap-0.5 flex-1 min-w-0 overflow-x-auto whitespace-nowrap [scrollbar-width:none]">
           {isConnected ? (
             <>
               {visibleItems.map((item) => (
@@ -90,7 +94,7 @@ export function TopNavbar({ username = "User", profilePictureUrl, onLogout, isCo
                   key={item.href}
                   href={item.href}
                   className={cn(
-                    "relative px-4 py-2 rounded-md text-sm font-medium transition-colors duration-200",
+                    "relative shrink-0 px-3 py-2 rounded-md text-sm font-medium transition-colors duration-200",
                     isActive(item)
                       ? "text-brand bg-brand/10"
                       : "text-muted-foreground hover:text-foreground hover:bg-accent"
