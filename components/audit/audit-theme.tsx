@@ -76,6 +76,9 @@ const CSS = `
 .au-link{color:var(--au-brand);text-decoration:underline;text-underline-offset:3px}
 .au-toolcard{display:flex;flex-direction:column;gap:10px;background:var(--au-card);border:1px solid var(--au-line);border-radius:14px;padding:20px;text-decoration:none;color:inherit;transition:border-color .15s}
 .au-toolcard:hover{border-color:var(--au-brand)}
+.au-toolcard.has-img{padding-top:0;overflow:hidden}
+.au-toolimg{display:block;width:calc(100% + 40px);max-width:none;margin:0 -20px 4px;aspect-ratio:1200/630;height:auto;object-fit:cover;background:var(--au-tile);border-bottom:1px solid var(--au-line)}
+.au-toolhero{display:block;width:100%;aspect-ratio:1200/630;height:auto;object-fit:cover;border-radius:14px;border:1px solid var(--au-line);background:var(--au-tile)}
 .au-faq summary{cursor:pointer;font-weight:600;padding:14px 0;list-style:none}
 .au-faq summary::-webkit-details-marker{display:none}
 .au-faq details{border-top:1px solid var(--au-line)}
